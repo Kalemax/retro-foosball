@@ -49,6 +49,12 @@
   let myRole = null;          // 2v2: 'offense' | 'defense'
   let scheme = ONE_V_ONE_CONTROLS;
   let lobbyMsg = null;        // latest 2v2 lobby state
+  let winScore = F.WIN_SCORE; // points needed to win the current match
+  let pickPts = F.WIN_SCORE;  // menu choice for rooms you create / bot games
+  try {
+    const saved = Number(localStorage.getItem('foos.pts'));
+    if (saved >= F.WIN_MIN && saved <= F.WIN_MAX) pickPts = saved;
+  } catch { /* storage unavailable */ }
   let lastSentOff = '', lastSendT = 0;
   let particles = [];
   let shake = 0;
@@ -127,6 +133,7 @@
         mySide = 0;
         buildBg();
         $('lobbyCode').textContent = m.code;
+        $('lobbyPts').textContent = `FIRST TO ${m.win} POINTS`;
         show('lobby');
         break;
       case 'lobby':
@@ -177,6 +184,7 @@
     mode = m.mode || '1v1';
     myRods = m.rods || [0, 1, 2, 3];
     myRole = m.role || null;
+    winScore = m.win || F.WIN_SCORE;
     scheme = mode === '2v2' ? 'single' : ONE_V_ONE_CONTROLS;
     setFooter(scheme);
     flashMsg = null;
@@ -276,7 +284,7 @@
     const m = lobbyMsg;
     if (!m) return;
     $('lobby2Code').textContent = m.code;
-    document.querySelectorAll('#lobby2 .slot').forEach((btn) => {
+    document.querySelectorAll('#lobby2 .slot:not(.neutral)').forEach((btn) => {
       const i = Number(btn.dataset.i);
       const who = m.slots[i];
       btn.classList.toggle('mine', who === m.you);
@@ -284,12 +292,19 @@
       btn.classList.toggle('open', who === null);
       btn.querySelector('.who').textContent = who === null ? 'BOT' : who === m.you ? 'YOU' : `P${who + 1}`;
     });
+    // neutral spot: always clickable unless you're already there
+    const bench = m.bench || [];
+    const nb = $('neutralSpot');
+    nb.classList.toggle('mine', bench.includes(m.you));
+    nb.classList.toggle('open', !bench.includes(m.you));
+    nb.querySelector('.who').textContent = bench.length ? bench.map((id) => (id === m.you ? 'YOU' : `P${id + 1}`)).join(', ') : 'EMPTY';
     const start = $('btnStart2');
     start.classList.toggle('hidden', !m.host);
-    start.disabled = m.count < 2;
-    $('lobby2Count').textContent = `${m.count}/4 PLAYERS - OPEN SPOTS ARE BOTS`;
+    start.disabled = m.count < 2 || bench.length > 0;
+    $('lobby2Count').textContent = `${m.count}/4 PLAYERS - FIRST TO ${m.win} - OPEN SPOTS ARE BOTS`;
     $('lobby2Status').textContent = !m.host ? 'WAITING FOR THE HOST TO START...'
-      : m.count < 2 ? 'NEED AT LEAST 2 PLAYERS TO START' : 'READY WHEN YOU ARE!';
+      : m.count < 2 ? 'NEED AT LEAST 2 PLAYERS TO START'
+        : bench.length ? 'EVERYONE NEEDS A TEAM SPOT TO START' : 'READY WHEN YOU ARE!';
   }
 
   const FOOTERS = {
@@ -339,8 +354,18 @@
     show('menu');
   }
 
-  $('btnCreate').onclick = () => { audio(); setMenuStatus('CREATING ROOM...'); net.create('1v1'); };
-  $('btnCreate2').onclick = () => { audio(); setMenuStatus('CREATING 2V2 ROOM...'); net.create('2v2'); };
+  $('btnCreate').onclick = () => { audio(); setMenuStatus('CREATING ROOM...'); net.create('1v1', pickPts); };
+  $('btnCreate2').onclick = () => { audio(); setMenuStatus('CREATING 2V2 ROOM...'); net.create('2v2', pickPts); };
+  function setPickPts(v) {
+    pickPts = clamp(v, F.WIN_MIN, F.WIN_MAX);
+    $('ptsVal').textContent = pickPts;
+    $('ptsDown').disabled = pickPts <= F.WIN_MIN;
+    $('ptsUp').disabled = pickPts >= F.WIN_MAX;
+    try { localStorage.setItem('foos.pts', String(pickPts)); } catch { /* storage unavailable */ }
+  }
+  $('ptsDown').onclick = () => { setPickPts(pickPts - 1); SFX.swap(); };
+  $('ptsUp').onclick = () => { setPickPts(pickPts + 1); SFX.swap(); };
+  setPickPts(pickPts);
   document.querySelectorAll('#lobby2 .slot').forEach((btn) => {
     btn.onclick = () => { if (btn.classList.contains('open')) { send({ t: 'slot', i: Number(btn.dataset.i) }); SFX.swap(); } };
   });
@@ -357,7 +382,7 @@
   }
   $('btnJoin').onclick = doJoin;
   document.querySelectorAll('.btn.bot').forEach((btn) => {
-    btn.onclick = () => { audio(); setMenuStatus(''); net.bot(btn.dataset.level); };
+    btn.onclick = () => { audio(); setMenuStatus(''); net.bot(btn.dataset.level, pickPts); };
   });
   $('codeIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
   $('codeIn').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
@@ -420,11 +445,12 @@
   }
 
   // Left on your screen always means "toward your own goal" (-1), right means "toward theirs" (+1).
-  // A tap always tilts all the way that direction; tapping the direction you're
-  // already tilted in brings the rod back upright.
+  // Each tap turns the rod one notch (90 degrees): back <-> upright <-> forward. Tapping the
+  // way it's already tilted does nothing. Snapping back to upright from a tilt shoots.
   function rotate(k, d) {
     const prev = own.tgt[k];
-    const nt = prev === d ? 0 : d;
+    const nt = clamp(prev + d, -1, 1);
+    if (nt === prev) return;
     own.tgt[k] = nt;
     send({ t: 'rot', i: k, tgt: nt });
     SFX.tilt();
@@ -844,9 +870,9 @@
       const n = sc ? sc[side] : 0;
       const wireLen = 118;
       rect(ctx, dir > 0 ? x0 : x0 - wireLen, y + 2, wireLen, 1, '#8b93ad');
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < winScore; i++) {
         const scored = i < n;
-        const pos = scored ? i * 6 : wireLen - (10 - i) * 6;
+        const pos = scored ? i * 6 : wireLen - (winScore - i) * 6;
         const bx = dir > 0 ? x0 + pos : x0 - pos - 5;
         rect(ctx, bx, y, 5, 5, INK);
         rect(ctx, bx + 1, y + 1, 3, 3, scored ? T.main : '#4a5170');
@@ -860,7 +886,7 @@
     const team = mode === '2v2';
     scorePanel(6, TEAMS[mySide], team ? 'YOUR TEAM' : 'YOU', sc[mySide], false);
     scorePanel(CW - 202, TEAMS[1 - mySide], vsBot ? 'CPU' : team ? 'THEIR TEAM' : 'OPP', sc[1 - mySide], true);
-    text(`FIRST TO ${F.WIN_SCORE}`, CW / 2, 9, 8, '#ffe14d', 'center');
+    text(`FIRST TO ${winScore}`, CW / 2, 9, 8, '#ffe14d', 'center');
     text(vsBot ? `VS CPU: ${vsBot}` : `${team ? '2V2 ' : ''}ROOM ${roomCode}`, CW / 2, 24, 8, '#8b93ad', 'center');
   }
 

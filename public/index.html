@@ -26,6 +26,13 @@
             <button id="btnCreate" class="btn">CREATE 1V1 ROOM</button>
             <button id="btnCreate2" class="btn">CREATE 2V2 ROOM</button>
           </div>
+          <div class="row points">
+            <span class="label">PLAY FIRST TO</span>
+            <button id="ptsDown" class="btn small ghost" aria-label="Fewer points">-</button>
+            <span id="ptsVal" class="pts">5</span>
+            <button id="ptsUp" class="btn small ghost" aria-label="More points">+</button>
+            <span class="label">POINTS</span>
+          </div>
           <div class="or">- OR JOIN A FRIEND -</div>
           <div class="row">
             <input id="codeIn" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false">
@@ -44,7 +51,7 @@
           <div><b>LEFT</b>/<b>RIGHT</b> TILT &nbsp; <b>UP</b>/<b>DOWN</b> SLIDE</div>
           <div><b>A</b>/<b>D</b> MOVE TO THE ROD ON YOUR LEFT/RIGHT</div>
           <div><span class="tag">2V2</span> SAME KEYS - <b>A</b>/<b>D</b> SWITCH BETWEEN YOUR 2 RODS</div>
-          <div class="tip">TO SHOOT: TAP LEFT TO TILT BACK, THEN LEFT AGAIN TO SNAP UPRIGHT</div>
+          <div class="tip">TO SHOOT: TAP LEFT TO TILT BACK, THEN RIGHT TO SNAP UPRIGHT</div>
         </div>
       </div>
 
@@ -52,6 +59,7 @@
         <div class="panel">
           <div class="label">ROOM CODE</div>
           <div id="lobbyCode" class="code">-----</div>
+          <div id="lobbyPts" class="label"></div>
           <div class="row">
             <button id="btnCopyCode" class="btn small">COPY CODE</button>
             <button id="btnCopyLink" class="btn small">COPY LINK</button>
@@ -83,6 +91,7 @@
               <button class="slot" data-i="3"><span class="role">OFFENSE</span><span class="who">BOT</span></button>
             </div>
           </div>
+          <button id="neutralSpot" class="slot neutral" data-i="-1"><span class="role">NEUTRAL - NO TEAM</span><span class="who">EMPTY</span></button>
           <div class="label">CLICK AN OPEN SPOT TO PICK YOUR TEAM AND ROLE</div>
           <div id="lobby2Count" class="label"></div>
           <div id="lobby2Status" class="status"></div>
