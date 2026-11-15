@@ -7,18 +7,23 @@ code (or invite link), and the other joins. No accounts needed. First to 10 wins
 
 ## Controls
 
-| | Left hand (goalie + defense) | Right hand (midfield + attack) |
-|---|---|---|
-| Tilt left / right | `A` / `D` | `J` / `L` |
-| Slide rod up / down | `W` / `S` | `I` / `K` |
-| Swap between your two rods | `Q` | `O` |
+Arrow keys only, controlling one rod at a time (it starts on your midfield).
+
+| Action | Keys |
+|---|---|
+| Tilt left / right | `←` / `→` |
+| Slide rod up / down | `↑` / `↓` |
+| Switch to the rod to the left / right | double-tap `←` / `→` quickly (within 0.25s) |
+
+A double-tap undoes the tilt from its first tap. On your goalie (leftmost) and attack
+(rightmost) rods there's no rod further out, so a double-tap outward is just two normal taps.
 
 `M` mutes the sound.
 
 **Tilting:** a tap always tilts the rod all the way in that direction (even from the opposite
 tilt). Tapping the direction you're already tilted in brings it back upright.
 
-**Shooting:** tilt back (`A` / `J`), then tap the same key again as the ball arrives to snap
+**Shooting:** tilt back (`←`), then tap `←` again as the ball arrives to snap
 upright. The ball fires toward the other goal. Tilting forward and snapping back kicks it
 backward, and swinging straight from one tilt to the other strikes too. While men are tilted,
 the ball rolls under them, so they don't block.

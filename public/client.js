@@ -32,9 +32,12 @@
   let snap = null, snapTime = 0;
   let bg = null;
   const disp = { bx: F.W / 2, by: F.H / 2, off: new Array(8).fill(0), ang: new Array(8).fill(0) };
-  const own = { off: [0, 0, 0, 0], tgt: [0, 0, 0, 0], ang: [0, 0, 0, 0], left: 1, right: 2 };
+  // active: the one rod you control, in [goalie, defense, midfield, attack] order
+  const own = { off: [0, 0, 0, 0], tgt: [0, 0, 0, 0], ang: [0, 0, 0, 0], active: 2 };
   const held = new Set();
-  const slideHeld = [0, 0]; // seconds each hand has been sliding (for ease-in)
+  let slideHeld = 0; // seconds the rod has been sliding (for ease-in)
+  const DOUBLE_TAP_MS = 250;
+  let lastTap = null; // { d, t, k, prev } for double-tap detection
   let lastSentOff = '', lastSendT = 0;
   let particles = [];
   let shake = 0;
@@ -99,7 +102,7 @@
   // =====================================================================
   const net = window.FoosNet.create(onMsg);
   const send = (o) => net.send(o);
-  if (net.debug) window.__foosDebug = net.debug; // localhost-only test hook
+  if (net.debug) { window.__foosDebug = net.debug; window.__foosOwn = own; } // localhost-only test hooks
 
   function onMsg(m) {
     switch (m.t) {
@@ -152,8 +155,8 @@
     own.off = [0, 0, 0, 0];
     own.tgt = [0, 0, 0, 0];
     own.ang = [0, 0, 0, 0];
-    own.left = 1;
-    own.right = 2;
+    own.active = 2;
+    lastTap = null;
     lastSentOff = '';
     disp.off.fill(0);
     disp.ang.fill(0);
@@ -285,7 +288,7 @@
   // =====================================================================
   // Input
   // =====================================================================
-  const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyO']);
+  const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
 
   addEventListener('keydown', (e) => {
     if (e.target && e.target.tagName === 'INPUT') return;
@@ -295,15 +298,32 @@
     e.preventDefault();
     held.add(e.code);
     if (e.repeat || !snap || snap.ph === 'over') return;
-    switch (e.code) {
-      case 'KeyA': rotate(own.left, -1); break;
-      case 'KeyD': rotate(own.left, 1); break;
-      case 'KeyQ': own.left = own.left === 0 ? 1 : 0; SFX.swap(); break;
-      case 'KeyJ': rotate(own.right, -1); break;
-      case 'KeyL': rotate(own.right, 1); break;
-      case 'KeyO': own.right = own.right === 2 ? 3 : 2; SFX.swap(); break;
-    }
+    if (e.code === 'ArrowLeft') tap(-1);
+    else if (e.code === 'ArrowRight') tap(1);
   });
+
+  // Left/right tilt the active rod. Double-tapping quickly moves control one rod
+  // over in that direction instead (on the end rods there's nowhere to go, so the
+  // second tap is just a normal tilt).
+  function tap(d) {
+    const now = performance.now();
+    const k = own.active;
+    const next = clamp(k + d, 0, 3);
+    if (lastTap && lastTap.d === d && lastTap.k === k && now - lastTap.t < DOUBLE_TAP_MS && next !== k) {
+      // Undo the first tap's tilt without striking, unless it already snapped upright (a shot).
+      if (own.tgt[k] !== 0 && own.tgt[k] !== lastTap.prev) {
+        own.tgt[k] = lastTap.prev;
+        send({ t: 'rot', i: k, tgt: lastTap.prev, q: 1 });
+      }
+      own.active = next;
+      lastTap = null;
+      slideHeld = 0;
+      SFX.swap();
+      return;
+    }
+    lastTap = { d, t: now, k, prev: own.tgt[k] };
+    rotate(k, d);
+  }
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', () => held.clear());
 
@@ -327,16 +347,15 @@
     if (isLive()) {
       if (screen === 'game' && snap.ph !== 'over') {
         const wsign = mySide === 0 ? 1 : -1; // screen-down in world y
-        const slide = (hand, k, up, down) => {
-          const d = (held.has(down) ? 1 : 0) - (held.has(up) ? 1 : 0);
-          if (!d) { slideHeld[hand] = 0; return; }
-          slideHeld[hand] += dt;
-          const speed = F.SLIDE_MIN + (F.SLIDE_MAX - F.SLIDE_MIN) * Math.min(1, slideHeld[hand] / F.SLIDE_RAMP);
+        const d = (held.has('ArrowDown') ? 1 : 0) - (held.has('ArrowUp') ? 1 : 0);
+        if (!d) slideHeld = 0;
+        else {
+          slideHeld += dt;
+          const speed = F.SLIDE_MIN + (F.SLIDE_MAX - F.SLIDE_MIN) * Math.min(1, slideHeld / F.SLIDE_RAMP);
+          const k = own.active;
           const t = F.RODS[F.OWN[mySide][k]].travel;
           own.off[k] = clamp(own.off[k] + d * wsign * speed * dt, -t, t);
-        };
-        slide(0, own.left, 'KeyW', 'KeyS');
-        slide(1, own.right, 'KeyI', 'KeyK');
+        }
         const key = own.off.map((v) => v.toFixed(1)).join(',');
         if (key !== lastSentOff && now - lastSendT > 15) {
           lastSentOff = key;
@@ -627,7 +646,7 @@
     const def = F.RODS[ri];
     if (isLive() && def.owner === mySide) {
       const k = F.OWN[mySide].indexOf(ri);
-      return { off: own.off[k], ang: own.ang[k], active: screen === 'game' && (k === own.left || k === own.right), mine: true };
+      return { off: own.off[k], ang: own.ang[k], active: screen === 'game' && k === own.active, mine: true };
     }
     return { off: disp.off[ri], ang: disp.ang[ri], active: false, mine: def.owner === mySide };
   }
@@ -792,7 +811,7 @@
 
     // highlight the two rods you're holding
     if (live && screen === 'game') {
-      for (const k of [own.left, own.right]) {
+      for (const k of [own.active]) {
         const x = Math.round(sx(F.RODS[F.OWN[mySide][k]].x));
         rect(ctx, x - 13, FY, 27, FH, 'rgba(255,225,77,0.09)');
         rect(ctx, x - 13, FY, 1, FH, 'rgba(255,225,77,0.22)');

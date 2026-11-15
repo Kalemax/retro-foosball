@@ -162,7 +162,7 @@
       const g = room.game;
       switch (m.t) {
         case 'off': if (g) g.setOffsets(side, m.v); break;
-        case 'rot': if (g) g.setRot(side, m.i, m.tgt); break;
+        case 'rot': if (g) g.setRot(side, m.i, m.tgt, !!m.q); break;
         case 'rematch': {
           if (!g || g.phase !== 'over') return;
           room.rematch[side] = true;

@@ -37,7 +37,8 @@ class Game {
   // tgt: -1 = tilted back (feet toward own goal), 0 = upright, 1 = tilted forward.
   // Any swing that leaves a tilt (back to upright, or straight through to the other
   // side) sweeps the feet through the ball, so it's a strike in that direction.
-  setRot(side, k, tgt) {
+  // quiet: reposition without striking (used to undo the first tap of a double-tap)
+  setRot(side, k, tgt, quiet) {
     k = Number(k);
     if (!(k >= 0 && k < 4)) return;
     tgt = clamp(Math.round(Number(tgt)) || 0, -1, 1);
@@ -45,7 +46,8 @@ class Game {
     const prev = rod.tgt;
     if (prev === tgt) return;
     rod.tgt = tgt;
-    if (prev !== 0) rod.kick = { dir: -prev, t: 0.2, done: false };
+    if (quiet) rod.kick = null;
+    else if (prev !== 0) rod.kick = { dir: -prev, t: 0.2, done: false };
   }
 
   // ---- serving --------------------------------------------------------------
