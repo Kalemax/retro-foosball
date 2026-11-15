@@ -28,6 +28,9 @@
     { team: 1, role: 'defense' }, { team: 1, role: 'offense' },
   ];
   const TEAM_BOT_LEVEL = 'normal';
+  const NEUTRAL = -1;                                     // 2v2 lobby spot that isn't on a team
+  const F = window.FOOS;
+  const clampWin = (w) => Math.min(F.WIN_MAX, Math.max(F.WIN_MIN, Math.round(Number(w)) || F.WIN_SCORE));
 
   function newCode() {
     let c = '';
@@ -65,9 +68,9 @@
     // =================================================================
     // Host
     // =================================================================
-    function newRoom(code, mode) {
+    function newRoom(code, mode, win) {
       return {
-        code, mode,
+        code, mode, win: clampWin(win),
         players: [{ id: 0, local: true, ready: true, conn: null, slot: null, side: 0, rods: ALL_RODS, role: null }],
         nextId: 1,
         game: null, overSent: false, votes: new Set(), bots: [], botLevel: 'normal',
@@ -79,7 +82,7 @@
     function sendAll(m) { for (const p of ready()) sendTo(p, m); }
     function freeSlot() { return SLOTS.findIndex((_, i) => !room.players.some((p) => p.slot === i)); }
 
-    function host(mode, attempt = 0) {
+    function host(mode, win, attempt = 0) {
       gen++;
       teardown();
       const myGen = gen;
@@ -90,9 +93,9 @@
 
       p.on('open', () => {
         if (myGen !== gen) return;
-        room = newRoom(code, mode);
+        room = newRoom(code, mode, win);
         if (mode === '2v2') { room.players[0].slot = 0; sendLobby(); }
-        else onMsg({ t: 'created', code });
+        else onMsg({ t: 'created', code, win: room.win });
         startHeartbeat(myGen);
       });
 
@@ -127,19 +130,20 @@
 
       p.on('error', (err) => {
         if (myGen !== gen) return;
-        if (err && err.type === 'unavailable-id' && attempt < 5) { host(mode, attempt + 1); return; }
+        if (err && err.type === 'unavailable-id' && attempt < 5) { host(mode, win, attempt + 1); return; }
         if (!room) fail('COULD NOT REACH MATCHMAKER');
       });
     }
 
     function sendLobby() {
       const slots = SLOTS.map((_, i) => { const p = ready().find((q) => q.slot === i); return p ? p.id : null; });
+      const bench = ready().filter((q) => q.slot === NEUTRAL).map((q) => q.id);
       const count = ready().length;
-      for (const p of ready()) sendTo(p, { t: 'lobby', code: room.code, you: p.id, host: p.local, slots, count });
+      for (const p of ready()) sendTo(p, { t: 'lobby', code: room.code, win: room.win, you: p.id, host: p.local, slots, bench, count });
     }
 
     function startMatch() {
-      room.game = new Game();
+      room.game = new Game(room.win);
       room.overSent = false;
       room.votes.clear();
       room.bots = [];
@@ -156,7 +160,7 @@
       }
       for (const p of players) {
         sendTo(p, {
-          t: 'start', mode: room.mode, code: room.code, side: p.side, rods: p.rods, role: p.role,
+          t: 'start', mode: room.mode, code: room.code, win: room.win, side: p.side, rods: p.rods, role: p.role,
           bot: room.mode === 'bot' ? room.bots[0].label : undefined,
         });
       }
@@ -215,15 +219,20 @@
           maybeRematch();
           break;
         case 'slot': {
+          // a team spot (if it's open) or the neutral spot (always open)
           const i = Number(m.i);
-          if (room.mode !== '2v2' || g || !SLOTS[i] || room.players.some((q) => q.slot === i)) return;
+          if (room.mode !== '2v2' || g) return;
+          if (i !== NEUTRAL && (!SLOTS[i] || room.players.some((q) => q.slot === i))) return;
           p.slot = i;
           sendLobby();
           break;
         }
-        case 'begin':
-          if (p.local && room.mode === '2v2' && !g && ready().length >= 2) startMatch();
+        case 'begin': {
+          // needs 2+ people and nobody left standing in the neutral spot
+          const people = ready();
+          if (p.local && room.mode === '2v2' && !g && people.length >= 2 && people.every((q) => q.slot >= 0)) startMatch();
           break;
+        }
         case 'leave':
           if (!p.local) playerLeft(p);
           break;
@@ -308,11 +317,11 @@
     // =================================================================
     // Offline vs computer: hosting with a bot in the guest's seat
     // =================================================================
-    function vsBot(level) {
+    function vsBot(level, win) {
       gen++;
       teardown();
       role = 'host';
-      room = newRoom('CPU', 'bot');
+      room = newRoom('CPU', 'bot', win);
       room.botLevel = level;
       startMatch();
     }
@@ -321,9 +330,9 @@
     // Public API
     // =================================================================
     return {
-      create: (mode) => host(mode === '2v2' ? '2v2' : '1v1'),
+      create: (mode, win) => host(mode === '2v2' ? '2v2' : '1v1', win),
       join: (code) => join(code),
-      bot: (level) => vsBot(level),
+      bot: (level, win) => vsBot(level, win),
       send(m) {
         if (role === 'host' && room) handle(room.players[0], m);
         else if (role === 'guest') rawSend(hostConn, m);

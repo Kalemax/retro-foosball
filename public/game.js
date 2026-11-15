@@ -10,7 +10,9 @@ const SUBSTEPS = 4;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 class Game {
-  constructor() {
+  constructor(winScore) {
+    const w = Math.round(Number(winScore)) || C.WIN_SCORE;
+    this.winScore = clamp(w, C.WIN_MIN, C.WIN_MAX);
     this.score = [0, 0];
     this.events = [];
     this.rods = C.RODS.map(() => ({ off: 0, prevOff: 0, vy: 0, ang: 0, tgt: 0, kick: null }));
@@ -38,8 +40,7 @@ class Game {
   }
 
   // tgt: -1 = tilted back (feet toward own goal), 0 = upright, 1 = tilted forward.
-  // Any swing that leaves a tilt (back to upright, or straight through to the other
-  // side) sweeps the feet through the ball, so it's a strike in that direction.
+  // Snapping back to upright from a tilt is a shot.
   setRot(side, k, tgt) {
     k = Number(k);
     if (!(k >= 0 && k < 4)) return;
@@ -48,7 +49,7 @@ class Game {
     const prev = rod.tgt;
     if (prev === tgt) return;
     rod.tgt = tgt;
-    if (prev !== 0) rod.kick = { dir: -prev, t: 0.2, done: false };
+    if (prev !== 0 && tgt === 0) rod.kick = { dir: -prev, t: 0.2, done: false };
   }
 
   // ---- serving --------------------------------------------------------------
@@ -72,7 +73,7 @@ class Game {
     this.nextServe = 1 - side;
     this.phase = 'goal';
     this.timer = 2;
-    if (this.score[side] >= C.WIN_SCORE) this.winner = side;
+    if (this.score[side] >= this.winScore) this.winner = side;
     for (const r of this.rods) r.kick = null;
   }
 

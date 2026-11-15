@@ -16,7 +16,9 @@
     SLIDE_MAX: 360,      // top slide speed after holding for SLIDE_RAMP seconds
     SLIDE_RAMP: 0.45,
     ROT_SPEED: 12,       // tilt speed (quarter turns / s)
-    WIN_SCORE: 10,
+    WIN_SCORE: 5,        // default points to win; rooms can pick WIN_MIN..WIN_MAX
+    WIN_MIN: 3,
+    WIN_MAX: 10,
     KICK_POWER: 1100,
     KICK_ANGLE: 420,     // sideways speed added when the ball is struck off-center
     KICK_BACK: 30,       // how far behind / in front of the rod a swing can reach

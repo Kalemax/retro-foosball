@@ -1,7 +1,10 @@
 # Retro Foosball
 
 Retro pixel-art 1v1 online foosball. One player creates a room and shares the 5-letter
-code (or invite link), and the other joins. No accounts needed. First to 10 wins.
+code (or invite link), and the other joins. No accounts needed.
+
+**Points to win:** first to 5 by default. Use the PLAY FIRST TO picker on the menu (3 to 10)
+before creating a room or starting a computer game. Whoever creates the room sets it.
 
 You can also play the computer (Easy, Normal or Hard) from the menu. Bot matches run
 entirely in your browser, with no connection needed.
@@ -9,7 +12,10 @@ entirely in your browser, with no connection needed.
 **2v2:** create a 2v2 room and share the code. Up to 4 people join, and each clicks an open
 spot to pick a team (Blue/Red) and a role (Defense = goalie + defense rods, Offense =
 midfield + attack rods). The host can start once at least 2 people are in; any open spots
-are played by Normal bots. If someone drops out mid-game, a bot takes over their rods.
+are played by Normal bots. There's also a NEUTRAL spot that isn't on either team: step into it
+to free up your spot (handy when teammates want to swap roles and the other team is full).
+The match can't start while anyone is standing in the neutral spot.
+If someone drops out mid-game, a bot takes over their rods.
 In 2v2 everyone controls one rod at a time: Left/Right tilt, Up/Down slide, A/D switch
 between your two rods.
 
@@ -25,13 +31,12 @@ between your two rods.
 
 `M` mutes the sound.
 
-**Tilting:** a tap always tilts the rod all the way in that direction (even from the opposite
-tilt). Tapping the direction you're already tilted in brings it back upright.
+**Tilting:** each tap turns the rod one notch (90°): tilted back, upright, or tilted forward.
+Tapping the direction it's already tilted does nothing.
 
-**Shooting:** tilt back (`A` / `J`), then tap the same key again as the ball arrives to snap
-upright. The ball fires toward the other goal. Tilting forward and snapping back kicks it
-backward, and swinging straight from one tilt to the other strikes too. While men are tilted,
-the ball rolls under them, so they don't block.
+**Shooting:** tilt back (`A` / `J`; `←` in 2v2), then tap the other way (`D` / `L`; `→`) as the
+ball arrives to snap upright. The ball fires toward the other goal. Tilting forward and snapping
+back kicks it backward. While men are tilted, the ball rolls under them, so they don't block.
 
 **Sliding** eases in: a quick tap nudges the rod, and holding the key speeds it up.
 
