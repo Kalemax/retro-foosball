@@ -122,9 +122,10 @@
       room.game = new Game();
       room.rematch = [false, false];
       room.overSent = false;
+      if (room.bot) room.bot.reset();
       started = true;
       sendPeer({ t: 'start', side: 1, code: room.code });
-      onMsg({ t: 'start', side: 0, code: room.code });
+      onMsg({ t: 'start', side: 0, code: room.code, bot: room.bot ? room.bot.label : undefined });
       if (!loop) startLoop();
     }
 
@@ -140,7 +141,9 @@
         while (acc >= TICK) {
           acc -= TICK;
           steps++;
-          if (!room.overSent) room.game.update(TICK);
+          if (room.overSent) continue;
+          if (room.bot) room.bot.tick(room.game, TICK);
+          room.game.update(TICK);
         }
         if (!steps || room.overSent) return;
         const s = room.game.snapshot();
@@ -166,6 +169,7 @@
         case 'rematch': {
           if (!g || g.phase !== 'over') return;
           room.rematch[side] = true;
+          if (room.bot) room.rematch[1] = true; // the computer is always up for another
           const r = { t: 'rematch', v: room.rematch.slice() };
           sendPeer(r);
           onMsg(r);
@@ -214,10 +218,21 @@
       });
     }
 
+    // ---------------- vs computer ----------------
+    // Runs exactly like hosting, with the bot standing in for the guest.
+    function vsBot(level) {
+      gen++;
+      teardown();
+      role = 'host';
+      room = { code: 'CPU', game: null, rematch: [false, false], overSent: false, bot: new window.FoosBot(1, level) };
+      startMatch();
+    }
+
     // ---------------- public API ----------------
     return {
       create: () => host(),
       join: (code) => join(code),
+      bot: (level) => vsBot(level),
       send(m) {
         if (role === 'host') handle(0, m);
         else if (role === 'guest') sendPeer(m);
