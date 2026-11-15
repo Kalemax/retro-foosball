@@ -3,6 +3,9 @@
 Retro pixel-art 1v1 online foosball. One player creates a room and shares the 5-letter
 code (or invite link), and the other joins. No accounts needed. First to 10 wins.
 
+You can also play the computer (Easy, Normal or Hard) from the menu. Bot matches run
+entirely in your browser, with no connection needed.
+
 **Play it:** https://retro-foosball.vercel.app
 
 ## Controls
@@ -68,6 +71,7 @@ npx vercel@latest deploy --prod
 
 - `public/client.js`: canvas renderer (640×416 scaled up with nearest-neighbour), input, menus and sound.
 - `public/net.js`: peer-to-peer rooms (create/join, state streaming, rematch votes, disconnect detection).
+- `public/bot.js`: the computer opponent (reaction delay, aim error and shot choice per difficulty).
 - `public/game.js`: the match simulation: ball, rods, blocking, kicks, goals, serves, dead balls.
 - `public/shared.js`: table geometry and tuning constants (kick power, slide speed, …).
 - `public/vendor/peerjs.min.js`: PeerJS 1.5.4 (MIT), bundled so the site doesn't depend on a CDN.

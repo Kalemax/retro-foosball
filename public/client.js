@@ -43,6 +43,7 @@
   let shake = 0;
   let flashMsg = null; // { text, t }
   let lastCount = -1, lastScorer = 0;
+  let vsBot = null; // difficulty label when playing the computer
   let overInfo = null, overTimer = null, oppGone = false, rematchV = [false, false];
   const demo = { x: 500, y: 280, vx: 300, vy: 190, t: 0 };
 
@@ -145,6 +146,8 @@
 
   function startMatch(m) {
     setMenuStatus('');
+    vsBot = m.bot || null;
+    flashMsg = null;
     mySide = m.side;
     roomCode = m.code;
     snap = null;
@@ -276,6 +279,9 @@
     net.join(code);
   }
   $('btnJoin').onclick = doJoin;
+  document.querySelectorAll('.btn.bot').forEach((btn) => {
+    btn.onclick = () => { audio(); setMenuStatus(''); net.bot(btn.dataset.level); };
+  });
   $('codeIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') doJoin(); });
   $('codeIn').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
   $('btnCopyCode').onclick = () => copyText(roomCode);
@@ -760,9 +766,9 @@
   function drawHUD() {
     const sc = snap ? snap.sc : [0, 0];
     scorePanel(6, TEAMS[mySide], 'YOU', sc[mySide], false);
-    scorePanel(CW - 202, TEAMS[1 - mySide], 'OPP', sc[1 - mySide], true);
+    scorePanel(CW - 202, TEAMS[1 - mySide], vsBot ? 'CPU' : 'OPP', sc[1 - mySide], true);
     text(`FIRST TO ${F.WIN_SCORE}`, CW / 2, 9, 8, '#ffe14d', 'center');
-    text(`ROOM ${roomCode}`, CW / 2, 24, 8, '#8b93ad', 'center');
+    text(vsBot ? `VS CPU: ${vsBot}` : `ROOM ${roomCode}`, CW / 2, 24, 8, '#8b93ad', 'center');
   }
 
   function overlayStrip() {
