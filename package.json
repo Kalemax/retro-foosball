@@ -1,0 +1,13 @@
+{
+  "name": "retro-foosball",
+  "version": "1.0.0",
+  "description": "Retro pixel-art online 1v1 foosball with invite codes",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

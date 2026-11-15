@@ -1,0 +1,69 @@
+# Retro Foosball
+
+Retro pixel-art 1v1 online foosball. One player creates a room and shares the 5-letter
+code (or invite link), and the other joins. No accounts needed. First to 10 wins.
+
+**Play it:** https://retro-foosball.vercel.app
+
+## Controls
+
+| | Left hand (goalie + defense) | Right hand (midfield + attack) |
+|---|---|---|
+| Tilt left / right | `A` / `D` | `J` / `L` |
+| Slide rod up / down | `W` / `S` | `I` / `K` |
+| Swap between your two rods | `Q` | `O` |
+
+`M` mutes the sound.
+
+**Tilting:** a tap always tilts the rod all the way in that direction (even from the opposite
+tilt). Tapping the direction you're already tilted in brings it back upright.
+
+**Shooting:** tilt back (`A` / `J`), then tap the same key again as the ball arrives to snap
+upright. The ball fires toward the other goal. Tilting forward and snapping back kicks it
+backward, and swinging straight from one tilt to the other strikes too. While men are tilted,
+the ball rolls under them, so they don't block.
+
+**Sliding** eases in: a quick tap nudges the rod, and holding the key speeds it up.
+
+You always see your own goal on the left. If the ball sits still for 5 seconds, it's re-served.
+
+## How online play works
+
+There's no game server. The two browsers connect directly to each other (WebRTC, via
+[PeerJS](https://peerjs.com)):
+
+- The room creator's browser runs the match and streams it to the guest at 60 fps.
+- The room code is used to find each other through PeerJS's free public matchmaking
+  server (`0.peerjs.com`). After that, game traffic goes player-to-player.
+- If a player closes the tab or drops, the other is told within a few seconds.
+
+Trade-offs: the room creator has zero lag while the guest has their normal ping, and a few
+very strict networks (some school and office networks) can block the direct connection.
+
+## Run it locally
+
+```bash
+npm start
+```
+
+Then open http://localhost:3000. This is just a static file server. You can test a match
+with two browser windows. On localhost only, the host's page also exposes
+`window.__foosDebug({ score: [9, 0], ball: [970, 280, 900, 0] })` for testing the end of a game.
+
+## Deploy updates to Vercel
+
+The site is the static `public/` folder (see `vercel.json`). The project is already linked
+(`.vercel/`), so after changing anything run:
+
+```bash
+npx vercel@latest deploy --prod
+```
+
+## Files
+
+- `public/client.js`: canvas renderer (640×416 scaled up with nearest-neighbour), input, menus and sound.
+- `public/net.js`: peer-to-peer rooms (create/join, state streaming, rematch votes, disconnect detection).
+- `public/game.js`: the match simulation: ball, rods, blocking, kicks, goals, serves, dead balls.
+- `public/shared.js`: table geometry and tuning constants (kick power, slide speed, …).
+- `public/vendor/peerjs.min.js`: PeerJS 1.5.4 (MIT), bundled so the site doesn't depend on a CDN.
+- `server.js`: local dev server only.

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Retro Foosball</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="wrap">
+    <div id="stage">
+      <canvas id="game" width="640" height="416"></canvas>
+
+      <div id="banner" class="banner">
+        <canvas class="logo-ball" width="11" height="11"></canvas>
+        <h1>RETRO FOOSBALL</h1>
+        <canvas class="logo-ball" width="11" height="11"></canvas>
+      </div>
+
+      <div id="menu" class="screen">
+        <div class="panel">
+          <button id="btnCreate" class="btn big">CREATE ROOM</button>
+          <div class="or">- OR JOIN A FRIEND -</div>
+          <div class="row">
+            <input id="codeIn" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false">
+            <button id="btnJoin" class="btn">JOIN</button>
+          </div>
+          <div id="menuErr" class="err"></div>
+        </div>
+        <div class="howto">
+          <div><span class="tag">LEFT HAND</span> GOALIE + DEFENSE</div>
+          <div><b>A</b>/<b>D</b> TILT &nbsp; <b>W</b>/<b>S</b> SLIDE &nbsp; <b>Q</b> SWAP ROD</div>
+          <div><span class="tag">RIGHT HAND</span> MIDFIELD + ATTACK</div>
+          <div><b>J</b>/<b>L</b> TILT &nbsp; <b>I</b>/<b>K</b> SLIDE &nbsp; <b>O</b> SWAP ROD</div>
+          <div class="tip">TO SHOOT: TILT BACK, THEN TAP THE SAME KEY AGAIN TO SNAP UPRIGHT</div>
+        </div>
+      </div>
+
+      <div id="lobby" class="screen hidden">
+        <div class="panel">
+          <div class="label">ROOM CODE</div>
+          <div id="lobbyCode" class="code">-----</div>
+          <div class="row">
+            <button id="btnCopyCode" class="btn small">COPY CODE</button>
+            <button id="btnCopyLink" class="btn small">COPY LINK</button>
+          </div>
+          <div class="blink">WAITING FOR OPPONENT...</div>
+          <button id="btnCancel" class="btn small ghost">CANCEL</button>
+        </div>
+      </div>
+
+      <div id="over" class="screen hidden">
+        <div class="panel">
+          <div id="overTitle" class="title">YOU WIN!</div>
+          <div id="overScore" class="score">10 - 0</div>
+          <div class="row">
+            <button id="btnRematch" class="btn">REMATCH</button>
+            <button id="btnMenu" class="btn ghost">MENU</button>
+          </div>
+          <div id="overStatus" class="status"></div>
+        </div>
+      </div>
+
+      <div id="notice" class="screen hidden">
+        <div class="panel">
+          <div id="noticeText" class="title small">OPPONENT LEFT</div>
+          <button id="btnNoticeMenu" class="btn">MENU</button>
+        </div>
+      </div>
+
+      <div id="toast" class="toast hidden"></div>
+    </div>
+  </div>
+
+  <div id="footer">
+    LEFT: <b>A</b>/<b>D</b> TILT · <b>W</b>/<b>S</b> SLIDE · <b>Q</b> SWAP
+    &nbsp;|&nbsp; RIGHT: <b>J</b>/<b>L</b> TILT · <b>I</b>/<b>K</b> SLIDE · <b>O</b> SWAP
+    &nbsp;|&nbsp; <b>M</b> MUTE
+  </div>
+
+  <script src="vendor/peerjs.min.js"></script>
+  <script src="shared.js"></script>
+  <script src="game.js"></script>
+  <script src="net.js"></script>
+  <script src="client.js"></script>
+</body>
+</html>

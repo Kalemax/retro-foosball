@@ -1,0 +1,55 @@
+// Shared constants used by both the server (physics) and the browser (rendering/input).
+// World units: the playfield is W x H, x runs goal-to-goal, y runs along the rods.
+(function (root) {
+  'use strict';
+  const W = 1000;
+  const H = 560;
+
+  const S = {
+    W, H,
+    BALL_R: 11,
+    GOAL_HALF: 85,       // half-width of the goal mouth
+    MAN_HX: 8,           // half-size of a foosman (along x / along the rod)
+    MAN_HY: 14,
+    // Rod sliding eases in: a quick tap nudges it, holding speeds it up.
+    SLIDE_MIN: 140,      // starting slide speed (world units / s)
+    SLIDE_MAX: 360,      // top slide speed after holding for SLIDE_RAMP seconds
+    SLIDE_RAMP: 0.45,
+    ROT_SPEED: 12,       // tilt speed (quarter turns / s)
+    WIN_SCORE: 10,
+    KICK_POWER: 1100,
+    KICK_ANGLE: 420,     // sideways speed added when the ball is struck off-center
+    KICK_BACK: 30,       // how far behind / in front of the rod a swing can reach
+    KICK_FRONT: 36,
+    MAX_SPEED: 1500,
+    FRICTION: 0.32,
+    ROLL_DECEL: 22,
+    SLOPE: 110,          // table "dish" that rolls a slow ball back toward the nearest rod
+    WALL_E: 0.8,
+    MAN_E: 0.35,
+    BLOCK_ANGLE: 0.45,   // men only block the ball while (roughly) upright
+    DEAD_TIME: 5,
+  };
+
+  // Rods in order along x. owner 0 = host (defends x = 0), owner 1 = guest (defends x = W).
+  const layout = [
+    [0, 'goalie', 1], [0, 'defense', 2], [1, 'attack', 3], [0, 'mid', 5],
+    [1, 'mid', 5], [0, 'attack', 3], [1, 'defense', 2], [1, 'goalie', 1],
+  ];
+  const SPACING = { 1: 0, 2: 240, 3: 170, 5: 100 };
+
+  S.RODS = layout.map(([owner, role, n], i) => {
+    const spacing = SPACING[n];
+    const span = spacing * (n - 1);
+    const travel = n === 1 ? S.GOAL_HALF + 30 : H / 2 - span / 2 - S.MAN_HY;
+    const men = [];
+    for (let k = 0; k < n; k++) men.push(-span / 2 + k * spacing);
+    return { x: (W * (i + 0.5)) / 8, owner, role, n, spacing, travel, men };
+  });
+
+  // Each side's rods in "hand" order: [goalie, defense, midfield, attack]
+  S.OWN = [[0, 1, 3, 5], [7, 6, 4, 2]];
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = S;
+  else root.FOOS = S;
+})(typeof self !== 'undefined' ? self : this);
