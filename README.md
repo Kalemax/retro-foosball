@@ -6,6 +6,13 @@ code (or invite link), and the other joins. No accounts needed. First to 10 wins
 You can also play the computer (Easy, Normal or Hard) from the menu. Bot matches run
 entirely in your browser, with no connection needed.
 
+**2v2:** create a 2v2 room and share the code. Up to 4 people join, and each clicks an open
+spot to pick a team (Blue/Red) and a role (Defense = goalie + defense rods, Offense =
+midfield + attack rods). The host can start once at least 2 people are in; any open spots
+are played by Normal bots. If someone drops out mid-game, a bot takes over their rods.
+In 2v2 everyone controls one rod at a time: Left/Right tilt, Up/Down slide, A/D switch
+between your two rods.
+
 **Play it:** https://retro-foosball.vercel.app
 
 ## Controls

@@ -24,9 +24,12 @@ class Game {
   }
 
   // ---- input from players -------------------------------------------------
-  setOffsets(side, arr) {
+  // arr holds all four of a side's rod offsets; only the rods listed in `rods`
+  // (indices into [goalie, defense, midfield, attack]) are applied.
+  setOffsets(side, arr, rods = [0, 1, 2, 3]) {
     if (!Array.isArray(arr) || arr.length !== 4) return;
     C.OWN[side].forEach((ri, k) => {
+      if (!rods.includes(k)) return;
       const v = Number(arr[k]);
       if (!Number.isFinite(v)) return;
       const t = C.RODS[ri].travel;

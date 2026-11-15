@@ -22,7 +22,10 @@
 
       <div id="menu" class="screen">
         <div class="panel">
-          <button id="btnCreate" class="btn big">CREATE ROOM</button>
+          <div class="row">
+            <button id="btnCreate" class="btn">CREATE 1V1 ROOM</button>
+            <button id="btnCreate2" class="btn">CREATE 2V2 ROOM</button>
+          </div>
           <div class="or">- OR JOIN A FRIEND -</div>
           <div class="row">
             <input id="codeIn" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false">
@@ -41,6 +44,7 @@
           <div><b>A</b>/<b>D</b> TILT &nbsp; <b>W</b>/<b>S</b> SLIDE &nbsp; <b>Q</b> SWAP ROD</div>
           <div><span class="tag">RIGHT HAND</span> MIDFIELD + ATTACK</div>
           <div><b>J</b>/<b>L</b> TILT &nbsp; <b>I</b>/<b>K</b> SLIDE &nbsp; <b>O</b> SWAP ROD</div>
+          <div><span class="tag">2V2</span> <b>LEFT</b>/<b>RIGHT</b> TILT &nbsp; <b>UP</b>/<b>DOWN</b> SLIDE &nbsp; <b>A</b>/<b>D</b> SWITCH ROD</div>
           <div class="tip">TO SHOOT: TILT BACK, THEN TAP THE SAME KEY AGAIN TO SNAP UPRIGHT</div>
         </div>
       </div>
@@ -55,6 +59,38 @@
           </div>
           <div class="blink">WAITING FOR OPPONENT...</div>
           <button id="btnCancel" class="btn small ghost">CANCEL</button>
+        </div>
+      </div>
+
+      <div id="lobby2" class="screen hidden">
+        <div class="panel">
+          <div class="row">
+            <div class="label">2V2 ROOM CODE</div>
+            <div id="lobby2Code" class="code small">-----</div>
+          </div>
+          <div class="row">
+            <button id="btnCopyCode2" class="btn small">COPY CODE</button>
+            <button id="btnCopyLink2" class="btn small">COPY LINK</button>
+          </div>
+          <div class="teams">
+            <div class="team">
+              <div class="tname blue">BLUE</div>
+              <button class="slot" data-i="0"><span class="role">DEFENSE</span><span class="who">BOT</span></button>
+              <button class="slot" data-i="1"><span class="role">OFFENSE</span><span class="who">BOT</span></button>
+            </div>
+            <div class="team">
+              <div class="tname red">RED</div>
+              <button class="slot" data-i="2"><span class="role">DEFENSE</span><span class="who">BOT</span></button>
+              <button class="slot" data-i="3"><span class="role">OFFENSE</span><span class="who">BOT</span></button>
+            </div>
+          </div>
+          <div class="label">CLICK AN OPEN SPOT TO PICK YOUR TEAM AND ROLE</div>
+          <div id="lobby2Count" class="label"></div>
+          <div id="lobby2Status" class="status"></div>
+          <div class="row">
+            <button id="btnStart2" class="btn">START</button>
+            <button id="btnLeave2" class="btn small ghost">LEAVE</button>
+          </div>
         </div>
       </div>
 
