@@ -28,13 +28,16 @@
   }
 
   class Bot {
-    constructor(side, level) {
+    // rods: which of the side's rods this bot plays ([goalie, defense, midfield, attack]
+    // indices); a 2v2 bot only plays its role's two rods.
+    constructor(side, level, rods) {
       this.side = side;
       this.levelKey = LEVELS[level] ? level : 'normal';
       this.p = LEVELS[this.levelKey];
       this.label = this.p.label;
       this.fwd = side === 0 ? 1 : -1;      // world x-direction the bot attacks
-      this.rods = C.OWN[side];             // [goalie, defense, midfield, attack]
+      this.rods = C.OWN[side];             // world rod index for each of [goalie, defense, midfield, attack]
+      this.mine = rods || [0, 1, 2, 3];
       this.reset();
     }
 
@@ -44,10 +47,16 @@
       this.hist = [];
       this.err = [0, 0, 0, 0];
       this.errT = 0;
+      this.synced = false;
     }
 
     tick(g, dt) {
       if (g.phase === 'over') return;
+      if (!this.synced) {
+        // pick up wherever the rods are (matters when a bot takes over mid-match)
+        this.off = this.rods.map((ri) => g.rods[ri].off);
+        this.synced = true;
+      }
       const b = g.ball;
       this.hist.push({ x: b.x, y: b.y, vx: b.vx, vy: b.vy });
       const lag = Math.max(0, Math.round(this.p.delay / dt));
@@ -65,7 +74,7 @@
       const speed = Math.hypot(seen.vx, seen.vy);
       const ownShot = playing && seen.vx * this.fwd > 350; // ball flying toward the opponent's goal
 
-      for (let k = 0; k < 4; k++) {
+      for (const k of this.mine) {
         const def = C.RODS[this.rods[k]];
         const along = (seen.x - def.x) * this.fwd; // + means the ball is in front of this rod
 
@@ -83,7 +92,7 @@
 
         this.shoot(g, k, def, seen, along, speed, playing, dt);
       }
-      g.setOffsets(this.side, this.off.slice());
+      g.setOffsets(this.side, this.off.slice(), this.mine);
     }
 
     // Offset that puts the cheapest-to-reach man on line y.

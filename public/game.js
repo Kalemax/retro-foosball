@@ -24,9 +24,12 @@ class Game {
   }
 
   // ---- input from players -------------------------------------------------
-  setOffsets(side, arr) {
+  // arr holds all four of a side's rod offsets; only the rods listed in `rods`
+  // (indices into [goalie, defense, midfield, attack]) are applied.
+  setOffsets(side, arr, rods = [0, 1, 2, 3]) {
     if (!Array.isArray(arr) || arr.length !== 4) return;
     C.OWN[side].forEach((ri, k) => {
+      if (!rods.includes(k)) return;
       const v = Number(arr[k]);
       if (!Number.isFinite(v)) return;
       const t = C.RODS[ri].travel;
@@ -37,8 +40,7 @@ class Game {
   // tgt: -1 = tilted back (feet toward own goal), 0 = upright, 1 = tilted forward.
   // Any swing that leaves a tilt (back to upright, or straight through to the other
   // side) sweeps the feet through the ball, so it's a strike in that direction.
-  // quiet: reposition without striking (used to undo the first tap of a double-tap)
-  setRot(side, k, tgt, quiet) {
+  setRot(side, k, tgt) {
     k = Number(k);
     if (!(k >= 0 && k < 4)) return;
     tgt = clamp(Math.round(Number(tgt)) || 0, -1, 1);
@@ -46,8 +48,7 @@ class Game {
     const prev = rod.tgt;
     if (prev === tgt) return;
     rod.tgt = tgt;
-    if (quiet) rod.kick = null;
-    else if (prev !== 0) rod.kick = { dir: -prev, t: 0.2, done: false };
+    if (prev !== 0) rod.kick = { dir: -prev, t: 0.2, done: false };
   }
 
   // ---- serving --------------------------------------------------------------

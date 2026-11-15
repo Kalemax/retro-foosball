@@ -41,7 +41,8 @@
   S.RODS = layout.map(([owner, role, n], i) => {
     const spacing = SPACING[n];
     const span = spacing * (n - 1);
-    const travel = n === 1 ? S.GOAL_HALF + 30 : H / 2 - span / 2 - S.MAN_HY;
+    // every rod's outermost men can reach the side walls (the goalie too, for corner balls)
+    const travel = H / 2 - span / 2 - S.MAN_HY;
     const men = [];
     for (let k = 0; k < n; k++) men.push(-span / 2 + k * spacing);
     return { x: (W * (i + 0.5)) / 8, owner, role, n, spacing, travel, men };

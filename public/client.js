@@ -2,6 +2,13 @@
   'use strict';
   const F = window.FOOS;
 
+  // Controls for 1v1 and vs-computer matches:
+  //   'hands'  - two rods at once: A/D tilt, W/S slide, Q swap (left hand);
+  //              J/L tilt, I/K slide, O swap (right hand)
+  //   'single' - one rod at a time: arrows tilt/slide, A/D move the selection left/right
+  // 2v2 always uses 'single', limited to your role's two rods.
+  const ONE_V_ONE_CONTROLS = 'single'; // saahil branch: arrow keys, A/D move the selection
+
   // ---- layout (internal pixel resolution, scaled up with nearest-neighbour) ----
   const CW = 640, CH = 416;
   const SC = 0.5;                       // world units -> pixels
@@ -32,19 +39,23 @@
   let snap = null, snapTime = 0;
   let bg = null;
   const disp = { bx: F.W / 2, by: F.H / 2, off: new Array(8).fill(0), ang: new Array(8).fill(0) };
-  // active: the one rod you control, in [goalie, defense, midfield, attack] order
-  const own = { off: [0, 0, 0, 0], tgt: [0, 0, 0, 0], ang: [0, 0, 0, 0], active: 2 };
+  // Your side's rods in [goalie, defense, midfield, attack] order. left/right are the two
+  // held rods in the 'hands' scheme; active is the one rod in the 'single' scheme.
+  const own = { off: [0, 0, 0, 0], tgt: [0, 0, 0, 0], ang: [0, 0, 0, 0], left: 1, right: 2, active: 2 };
   const held = new Set();
-  let slideHeld = 0; // seconds the rod has been sliding (for ease-in)
-  const DOUBLE_TAP_MS = 250;
-  let lastTap = null; // { d, t, k, prev } for double-tap detection
+  const slideHeld = [0, 0]; // seconds each hand has been sliding (for ease-in)
+  let mode = '1v1';           // '1v1' | '2v2' | 'bot'
+  let myRods = [0, 1, 2, 3];  // rods you control (2v2: your role's two)
+  let myRole = null;          // 2v2: 'offense' | 'defense'
+  let scheme = ONE_V_ONE_CONTROLS;
+  let lobbyMsg = null;        // latest 2v2 lobby state
   let lastSentOff = '', lastSendT = 0;
   let particles = [];
   let shake = 0;
   let flashMsg = null; // { text, t }
   let lastCount = -1, lastScorer = 0;
   let vsBot = null; // difficulty label when playing the computer
-  let overInfo = null, overTimer = null, oppGone = false, rematchV = [false, false];
+  let overInfo = null, overTimer = null, oppGone = '', rematchInfo = null;
   const demo = { x: 500, y: 280, vx: 300, vy: 190, t: 0 };
 
   // world -> screen (the guest sees the table rotated 180° so their goal is on the left)
@@ -103,7 +114,10 @@
   // =====================================================================
   const net = window.FoosNet.create(onMsg);
   const send = (o) => net.send(o);
-  if (net.debug) { window.__foosDebug = net.debug; window.__foosOwn = own; } // localhost-only test hooks
+  if (net.debug) { // localhost-only test hooks
+    window.__foosDebug = net.debug;
+    window.__foosState = () => ({ screen, mode, myRods, myRole, scheme, mySide, own, snap });
+  }
 
   function onMsg(m) {
     switch (m.t) {
@@ -115,8 +129,18 @@
         $('lobbyCode').textContent = m.code;
         show('lobby');
         break;
+      case 'lobby':
+        setMenuStatus('');
+        roomCode = m.code;
+        lobbyMsg = m;
+        if (screen !== 'lobby2') { mySide = 0; buildBg(); show('lobby2'); }
+        renderLobby();
+        break;
       case 'start':
         startMatch(m);
+        break;
+      case 'toast':
+        toast(m.msg);
         break;
       case 's':
         snap = m;
@@ -130,13 +154,16 @@
         overTimer = setTimeout(showOver, 1700);
         break;
       case 'rematch':
-        rematchV = m.v;
+        rematchInfo = m;
         updateOverStatus();
         break;
-      case 'oppLeft':
-        if (overInfo) { oppGone = true; updateOverStatus(); }
-        else if (screen === 'game' || screen === 'lobby') showNotice('YOUR OPPONENT<br>LEFT THE GAME');
+      case 'oppLeft': {
+        const who = m.host && mode !== '1v1' ? 'THE HOST' : 'YOUR OPPONENT';
+        if (m.host && screen === 'lobby2') showNotice('THE HOST<br>CLOSED THE ROOM');
+        else if (overInfo) { oppGone = `${who} LEFT THE ROOM`; updateOverStatus(); }
+        else if (screen === 'game' || screen === 'lobby') showNotice(`${who}<br>LEFT THE GAME`);
         break;
+      }
       case 'error':
         if (screen !== 'menu') show('menu');
         setMenuStatus(m.msg, true);
@@ -147,19 +174,25 @@
   function startMatch(m) {
     setMenuStatus('');
     vsBot = m.bot || null;
+    mode = m.mode || '1v1';
+    myRods = m.rods || [0, 1, 2, 3];
+    myRole = m.role || null;
+    scheme = mode === '2v2' ? 'single' : ONE_V_ONE_CONTROLS;
+    setFooter(scheme);
     flashMsg = null;
     mySide = m.side;
     roomCode = m.code;
     snap = null;
     overInfo = null;
-    oppGone = false;
-    rematchV = [false, false];
+    oppGone = '';
+    rematchInfo = null;
     clearTimeout(overTimer);
     own.off = [0, 0, 0, 0];
     own.tgt = [0, 0, 0, 0];
     own.ang = [0, 0, 0, 0];
-    own.active = 2;
-    lastTap = null;
+    own.left = 1;
+    own.right = 2;
+    own.active = myRods.includes(2) ? 2 : myRods[myRods.length - 1];
     lastSentOff = '';
     disp.off.fill(0);
     disp.ang.fill(0);
@@ -196,9 +229,9 @@
   // =====================================================================
   function show(name) {
     screen = name;
-    for (const id of ['menu', 'lobby', 'over', 'notice']) $(id).classList.toggle('hidden', id !== name);
-    $('banner').classList.toggle('hidden', !(name === 'menu' || name === 'lobby' || name === 'notice'));
-    if (name === 'menu') { mySide = 0; snap = null; buildBg(); }
+    for (const id of ['menu', 'lobby', 'lobby2', 'over', 'notice']) $(id).classList.toggle('hidden', id !== name);
+    $('banner').classList.toggle('hidden', !(name === 'menu' || name === 'lobby' || name === 'lobby2' || name === 'notice'));
+    if (name === 'menu') { mySide = 0; snap = null; lobbyMsg = null; setFooter(ONE_V_ONE_CONTROLS); buildBg(); }
   }
 
   function showNotice(html) {
@@ -223,16 +256,52 @@
     const st = $('overStatus');
     const btn = $('btnRematch');
     if (oppGone) {
-      st.textContent = 'OPPONENT LEFT THE ROOM';
+      st.textContent = oppGone;
       st.style.color = '#ff6b5e';
       btn.disabled = true;
       return;
     }
     st.style.color = '';
-    btn.disabled = !!rematchV[mySide];
-    if (rematchV[mySide] && !rematchV[1 - mySide]) st.textContent = 'WAITING FOR OPPONENT...';
-    else if (!rematchV[mySide] && rematchV[1 - mySide]) st.textContent = 'OPPONENT WANTS A REMATCH!';
+    const r = rematchInfo;
+    btn.disabled = !!(r && r.mine);
+    const team = mode === '2v2';
+    if (!r) st.textContent = '';
+    else if (r.mine) st.textContent = team ? `WAITING FOR OTHERS (${r.others}/${r.need} READY)` : 'WAITING FOR OPPONENT...';
+    else if (r.others > 0) st.textContent = team ? `${r.others}/${r.need} OTHERS WANT A REMATCH!` : 'OPPONENT WANTS A REMATCH!';
     else st.textContent = '';
+  }
+
+  // 2v2 lobby: four spots (team x role). Click an open spot to move there.
+  function renderLobby() {
+    const m = lobbyMsg;
+    if (!m) return;
+    $('lobby2Code').textContent = m.code;
+    document.querySelectorAll('#lobby2 .slot').forEach((btn) => {
+      const i = Number(btn.dataset.i);
+      const who = m.slots[i];
+      btn.classList.toggle('mine', who === m.you);
+      btn.classList.toggle('taken', who !== null && who !== m.you);
+      btn.classList.toggle('open', who === null);
+      btn.querySelector('.who').textContent = who === null ? 'BOT' : who === m.you ? 'YOU' : `P${who + 1}`;
+    });
+    const start = $('btnStart2');
+    start.classList.toggle('hidden', !m.host);
+    start.disabled = m.count < 2;
+    $('lobby2Count').textContent = `${m.count}/4 PLAYERS - OPEN SPOTS ARE BOTS`;
+    $('lobby2Status').textContent = !m.host ? 'WAITING FOR THE HOST TO START...'
+      : m.count < 2 ? 'NEED AT LEAST 2 PLAYERS TO START' : 'READY WHEN YOU ARE!';
+  }
+
+  const FOOTERS = {
+    hands: 'LEFT: <b>A</b>/<b>D</b> TILT · <b>W</b>/<b>S</b> SLIDE · <b>Q</b> SWAP &nbsp;|&nbsp; RIGHT: <b>J</b>/<b>L</b> TILT · <b>I</b>/<b>K</b> SLIDE · <b>O</b> SWAP &nbsp;|&nbsp; <b>M</b> MUTE',
+    single: '<b>LEFT</b>/<b>RIGHT</b> TILT · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> SWITCH ROD &nbsp;|&nbsp; <b>M</b> MUTE',
+  };
+  function setFooter(s) {
+    const el = $('footer');
+    if (el.dataset.scheme === s) return;
+    el.dataset.scheme = s;
+    el.innerHTML = FOOTERS[s];
+    fit();
   }
 
   function toast(text) {
@@ -270,7 +339,15 @@
     show('menu');
   }
 
-  $('btnCreate').onclick = () => { audio(); setMenuStatus('CREATING ROOM...'); net.create(); };
+  $('btnCreate').onclick = () => { audio(); setMenuStatus('CREATING ROOM...'); net.create('1v1'); };
+  $('btnCreate2').onclick = () => { audio(); setMenuStatus('CREATING 2V2 ROOM...'); net.create('2v2'); };
+  document.querySelectorAll('#lobby2 .slot').forEach((btn) => {
+    btn.onclick = () => { if (btn.classList.contains('open')) { send({ t: 'slot', i: Number(btn.dataset.i) }); SFX.swap(); } };
+  });
+  $('btnStart2').onclick = () => send({ t: 'begin' });
+  $('btnLeave2').onclick = goMenu;
+  $('btnCopyCode2').onclick = () => copyText(roomCode);
+  $('btnCopyLink2').onclick = () => copyText(inviteLink());
   function doJoin() {
     audio();
     const code = $('codeIn').value.trim().toUpperCase();
@@ -287,51 +364,60 @@
   $('btnCopyCode').onclick = () => copyText(roomCode);
   $('btnCopyLink').onclick = () => copyText(inviteLink());
   $('btnCancel').onclick = goMenu;
-  $('btnRematch').onclick = () => { send({ t: 'rematch' }); rematchV[mySide] = true; updateOverStatus(); };
+  $('btnRematch').onclick = () => {
+    send({ t: 'rematch' });
+    rematchInfo = Object.assign({ others: 0, need: 1 }, rematchInfo, { mine: true });
+    updateOverStatus();
+  };
   $('btnMenu').onclick = goMenu;
   $('btnNoticeMenu').onclick = goMenu;
 
   // =====================================================================
   // Input
   // =====================================================================
-  const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']);
+  const GAME_KEYS = {
+    hands: new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyO']),
+    single: new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD']),
+  };
 
   addEventListener('keydown', (e) => {
     if (e.target && e.target.tagName === 'INPUT') return;
     audio();
     if (e.code === 'KeyM' && !e.repeat) { muted = !muted; toast(muted ? 'SOUND OFF' : 'SOUND ON'); return; }
-    if (screen !== 'game' || !GAME_KEYS.has(e.code)) return;
+    if (screen !== 'game' || !GAME_KEYS[scheme].has(e.code)) return;
     e.preventDefault();
     held.add(e.code);
     if (e.repeat || !snap || snap.ph === 'over') return;
-    if (e.code === 'ArrowLeft') tap(-1);
-    else if (e.code === 'ArrowRight') tap(1);
-  });
-
-  // Left/right tilt the active rod. Double-tapping quickly moves control one rod
-  // over in that direction instead (on the end rods there's nowhere to go, so the
-  // second tap is just a normal tilt).
-  function tap(d) {
-    const now = performance.now();
-    const k = own.active;
-    const next = clamp(k + d, 0, 3);
-    if (lastTap && lastTap.d === d && lastTap.k === k && now - lastTap.t < DOUBLE_TAP_MS && next !== k) {
-      // Undo the first tap's tilt without striking, unless it already snapped upright (a shot).
-      if (own.tgt[k] !== 0 && own.tgt[k] !== lastTap.prev) {
-        own.tgt[k] = lastTap.prev;
-        send({ t: 'rot', i: k, tgt: lastTap.prev, q: 1 });
+    if (scheme === 'single') {
+      switch (e.code) {
+        case 'ArrowLeft': rotate(own.active, -1); break;
+        case 'ArrowRight': rotate(own.active, 1); break;
+        case 'KeyA': moveSelection(-1); break;
+        case 'KeyD': moveSelection(1); break;
       }
-      own.active = next;
-      lastTap = null;
-      slideHeld = 0;
-      SFX.swap();
       return;
     }
-    lastTap = { d, t: now, k, prev: own.tgt[k] };
-    rotate(k, d);
-  }
+    switch (e.code) {
+      case 'KeyA': rotate(own.left, -1); break;
+      case 'KeyD': rotate(own.left, 1); break;
+      case 'KeyQ': own.left = own.left === 0 ? 1 : 0; SFX.swap(); break;
+      case 'KeyJ': rotate(own.right, -1); break;
+      case 'KeyL': rotate(own.right, 1); break;
+      case 'KeyO': own.right = own.right === 2 ? 3 : 2; SFX.swap(); break;
+    }
+  });
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', () => held.clear());
+
+  // 'single' scheme: A/D step the selected rod left/right among the rods you control.
+  function moveSelection(d) {
+    const i = myRods.indexOf(own.active);
+    const next = myRods[clamp(i + d, 0, myRods.length - 1)];
+    if (next === own.active) return;
+    own.active = next;
+    slideHeld[0] = 0;
+    SFX.swap();
+  }
 
   // Left on your screen always means "toward your own goal" (-1), right means "toward theirs" (+1).
   // A tap always tilts all the way that direction; tapping the direction you're
@@ -353,14 +439,18 @@
     if (isLive()) {
       if (screen === 'game' && snap.ph !== 'over') {
         const wsign = mySide === 0 ? 1 : -1; // screen-down in world y
-        const d = (held.has('ArrowDown') ? 1 : 0) - (held.has('ArrowUp') ? 1 : 0);
-        if (!d) slideHeld = 0;
-        else {
-          slideHeld += dt;
-          const speed = F.SLIDE_MIN + (F.SLIDE_MAX - F.SLIDE_MIN) * Math.min(1, slideHeld / F.SLIDE_RAMP);
-          const k = own.active;
+        const slide = (hand, k, up, down) => {
+          const d = (held.has(down) ? 1 : 0) - (held.has(up) ? 1 : 0);
+          if (!d) { slideHeld[hand] = 0; return; }
+          slideHeld[hand] += dt;
+          const speed = F.SLIDE_MIN + (F.SLIDE_MAX - F.SLIDE_MIN) * Math.min(1, slideHeld[hand] / F.SLIDE_RAMP);
           const t = F.RODS[F.OWN[mySide][k]].travel;
           own.off[k] = clamp(own.off[k] + d * wsign * speed * dt, -t, t);
+        };
+        if (scheme === 'single') slide(0, own.active, 'ArrowUp', 'ArrowDown');
+        else {
+          slide(0, own.left, 'KeyW', 'KeyS');
+          slide(1, own.right, 'KeyI', 'KeyK');
         }
         const key = own.off.map((v) => v.toFixed(1)).join(',');
         if (key !== lastSentOff && now - lastSendT > 15) {
@@ -650,12 +740,14 @@
 
   function rodState(ri) {
     const def = F.RODS[ri];
-    if (isLive() && def.owner === mySide) {
-      const k = F.OWN[mySide].indexOf(ri);
-      return { off: own.off[k], ang: own.ang[k], active: screen === 'game' && k === own.active, mine: true };
+    const k = F.OWN[mySide].indexOf(ri);
+    if (isLive() && def.owner === mySide && myRods.includes(k)) {
+      return { off: own.off[k], ang: own.ang[k], active: screen === 'game' && activeRods().includes(k), mine: true };
     }
     return { off: disp.off[ri], ang: disp.ang[ri], active: false, mine: def.owner === mySide };
   }
+
+  function activeRods() { return scheme === 'single' ? [own.active] : [own.left, own.right]; }
 
   function drawRod(ri) {
     const def = F.RODS[ri];
@@ -765,10 +857,11 @@
 
   function drawHUD() {
     const sc = snap ? snap.sc : [0, 0];
-    scorePanel(6, TEAMS[mySide], 'YOU', sc[mySide], false);
-    scorePanel(CW - 202, TEAMS[1 - mySide], vsBot ? 'CPU' : 'OPP', sc[1 - mySide], true);
+    const team = mode === '2v2';
+    scorePanel(6, TEAMS[mySide], team ? 'YOUR TEAM' : 'YOU', sc[mySide], false);
+    scorePanel(CW - 202, TEAMS[1 - mySide], vsBot ? 'CPU' : team ? 'THEIR TEAM' : 'OPP', sc[1 - mySide], true);
     text(`FIRST TO ${F.WIN_SCORE}`, CW / 2, 9, 8, '#ffe14d', 'center');
-    text(vsBot ? `VS CPU: ${vsBot}` : `ROOM ${roomCode}`, CW / 2, 24, 8, '#8b93ad', 'center');
+    text(vsBot ? `VS CPU: ${vsBot}` : `${team ? '2V2 ' : ''}ROOM ${roomCode}`, CW / 2, 24, 8, '#8b93ad', 'center');
   }
 
   function overlayStrip() {
@@ -787,7 +880,8 @@
     if (snap.ph === 'countdown') {
       overlayStrip();
       chromeText(String(Math.max(1, Math.ceil(snap.tm))), cx, cy - 26, 32);
-      text(`YOU ARE ${TEAMS[mySide].name} - DEFEND THE LEFT GOAL`, cx, cy + 16, 8, TEAMS[mySide].light, 'center');
+      const who = myRole ? `${TEAMS[mySide].name} ${myRole.toUpperCase()}` : TEAMS[mySide].name;
+      text(`YOU ARE ${who} - DEFEND THE LEFT GOAL`, cx, cy + 16, 8, TEAMS[mySide].light, 'center');
     } else if (snap.ph === 'ready') {
       overlayStrip();
       chromeText('READY', cx, cy - 16, 24);
@@ -815,13 +909,14 @@
     const live = isLive();
     drawBeads(live ? snap.sc : null);
 
-    // highlight the two rods you're holding
+    // highlight the rod(s) you're holding
     if (live && screen === 'game') {
-      for (const k of [own.active]) {
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 260);
+      for (const k of activeRods()) {
         const x = Math.round(sx(F.RODS[F.OWN[mySide][k]].x));
-        rect(ctx, x - 13, FY, 27, FH, 'rgba(255,225,77,0.09)');
-        rect(ctx, x - 13, FY, 1, FH, 'rgba(255,225,77,0.22)');
-        rect(ctx, x + 13, FY, 1, FH, 'rgba(255,225,77,0.22)');
+        rect(ctx, x - 13, FY, 27, FH, `rgba(255,225,77,${(0.2 + 0.08 * pulse).toFixed(3)})`);
+        rect(ctx, x - 14, FY, 2, FH, 'rgba(255,230,90,0.9)');
+        rect(ctx, x + 13, FY, 2, FH, 'rgba(255,230,90,0.9)');
       }
     }
 

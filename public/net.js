@@ -1,11 +1,17 @@
-// Peer-to-peer rooms over WebRTC (PeerJS). No game server needed:
-// the room creator's browser runs the match and streams it to the guest.
-// It speaks the same small message protocol the client already understands:
-//   to client:   created, start, s (state), over, rematch, oppLeft, error
-//   from client: off, rot, rematch
+// Peer-to-peer rooms over WebRTC (PeerJS). No game server: the room creator's browser
+// runs the match and streams it to everyone else.
+//
+// Modes:
+//   '1v1'  two players
+//   '2v2'  2-4 players pick a team and a role; empty spots are played by bots
+//   'bot'  offline match against the computer
+//
+// To the client:   created, lobby, start, s (state), over, rematch, toast, oppLeft, error
+// From the client: off, rot, rematch, slot, begin, leave
 (function () {
   'use strict';
   const Game = window.FoosGame;
+  const Bot = window.FoosBot;
   const PREFIX = 'retro-foosball-v1-';
   const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no 0/O, 1/I/L
   const TICK = 1 / 60;
@@ -14,6 +20,14 @@
   const JOIN_TIMEOUT_MS = 15000;
   const CONN_OPTS = { reliable: true, serialization: 'json' };
   const DEBUG = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+
+  const ALL_RODS = [0, 1, 2, 3];                          // [goalie, defense, midfield, attack]
+  const ROLE_RODS = { defense: [0, 1], offense: [2, 3] };
+  const SLOTS = [                                         // 2v2 spots, in lobby order
+    { team: 0, role: 'defense' }, { team: 0, role: 'offense' },
+    { team: 1, role: 'defense' }, { team: 1, role: 'offense' },
+  ];
+  const TEAM_BOT_LEVEL = 'normal';
 
   function newCode() {
     let c = '';
@@ -24,53 +38,48 @@
   function create(onMsg) {
     let gen = 0;          // bumped on every create/join/leave; stale callbacks check it
     let role = null;      // 'host' | 'guest' | null
-    let peer = null, conn = null;
-    let room = null;      // host only: { code, game, rematch, overSent }
+    let peer = null;
+    let room = null;      // host only
     let loop = null, hb = null, joinTimer = null;
-    let lastRecv = 0;
-    let started = false;
+    let hostConn = null, started = false, lastRecv = 0; // guest only
 
     function teardown(flushMs = 0) {
       clearInterval(loop); clearInterval(hb); clearTimeout(joinTimer);
       loop = hb = joinTimer = null;
-      const c = conn, p = peer;
-      conn = peer = room = role = null;
+      const conns = [];
+      if (room) for (const p of room.players) if (p.conn) conns.push(p.conn);
+      if (hostConn) conns.push(hostConn);
+      const pr = peer;
+      peer = room = hostConn = role = null;
       started = false;
       setTimeout(() => {
-        try { if (c) c.close(); } catch { /* ignore */ }
-        try { if (p) p.destroy(); } catch { /* ignore */ }
+        for (const c of conns) { try { c.close(); } catch { /* ignore */ } }
+        try { if (pr) pr.destroy(); } catch { /* ignore */ }
       }, flushMs);
     }
 
-    function oppLeft() {
-      if (!role) return;
-      gen++;
-      teardown();
-      onMsg({ t: 'oppLeft' });
+    function endWith(msg) { gen++; teardown(); onMsg(msg); }
+    function fail(msg) { endWith({ t: 'error', msg }); }
+    function rawSend(c, m) { if (c && c.open) { try { c.send(m); } catch { /* ignore */ } } }
+
+    // =================================================================
+    // Host
+    // =================================================================
+    function newRoom(code, mode) {
+      return {
+        code, mode,
+        players: [{ id: 0, local: true, ready: true, conn: null, slot: null, side: 0, rods: ALL_RODS, role: null }],
+        nextId: 1,
+        game: null, overSent: false, votes: new Set(), bots: [], botLevel: 'normal',
+      };
     }
 
-    function fail(msg) {
-      gen++;
-      teardown();
-      onMsg({ t: 'error', msg });
-    }
+    const ready = () => room.players.filter((p) => p.ready);
+    function sendTo(p, m) { if (p.local) onMsg(m); else rawSend(p.conn, m); }
+    function sendAll(m) { for (const p of ready()) sendTo(p, m); }
+    function freeSlot() { return SLOTS.findIndex((_, i) => !room.players.some((p) => p.slot === i)); }
 
-    function sendPeer(m) {
-      if (conn && conn.open) { try { conn.send(m); } catch { /* ignore */ } }
-    }
-
-    function startHeartbeat(myGen) {
-      lastRecv = Date.now();
-      clearInterval(hb);
-      hb = setInterval(() => {
-        if (myGen !== gen) return;
-        sendPeer({ t: 'hb' });
-        if (Date.now() - lastRecv > TIMEOUT_MS) oppLeft();
-      }, HEARTBEAT_MS);
-    }
-
-    // ---------------- host ----------------
-    function host(attempt = 0) {
+    function host(mode, attempt = 0) {
       gen++;
       teardown();
       const myGen = gen;
@@ -81,51 +90,76 @@
 
       p.on('open', () => {
         if (myGen !== gen) return;
-        room = { code, game: null, rematch: [false, false], overSent: false };
-        onMsg({ t: 'created', code });
+        room = newRoom(code, mode);
+        if (mode === '2v2') { room.players[0].slot = 0; sendLobby(); }
+        else onMsg({ t: 'created', code });
+        startHeartbeat(myGen);
       });
 
       p.on('connection', (c) => {
-        if (myGen !== gen || conn) {
-          // someone is already playing here
-          c.on('open', () => { try { c.send({ t: 'error', msg: 'ROOM IS FULL' }); } catch { /* ignore */ } setTimeout(() => c.close(), 400); });
-          return;
-        }
-        conn = c;
+        const reject = (msg) => c.on('open', () => { rawSend(c, { t: 'error', msg }); setTimeout(() => c.close(), 400); });
+        if (myGen !== gen || !room) { reject('ROOM NOT FOUND'); return; }
+        if (room.mode === '1v1' && (room.players.length >= 2 || room.game)) { reject('ROOM IS FULL'); return; }
+        if (room.mode === '2v2' && room.game) { reject('GAME ALREADY STARTED'); return; }
+        if (room.mode === '2v2' && room.players.length >= 4) { reject('ROOM IS FULL'); return; }
+
+        // reserve the spot now so two quick joiners can't both take it
+        const pl = { id: room.nextId++, local: false, ready: false, conn: c, lastRecv: Date.now(), slot: null, side: 1, rods: ALL_RODS, role: null };
+        if (room.mode === '2v2') pl.slot = freeSlot();
+        room.players.push(pl);
+        const mine = () => myGen === gen && room && room.players.includes(pl);
+
         c.on('open', () => {
-          if (myGen !== gen) return;
-          startHeartbeat(myGen);
-          startMatch();
+          if (!mine()) return;
+          pl.ready = true;
+          pl.lastRecv = Date.now();
+          if (room.mode === '1v1') startMatch(); else sendLobby();
         });
-        c.on('data', (m) => {
-          if (myGen !== gen || c !== conn) return;
-          lastRecv = Date.now();
-          handle(1, m);
-        });
-        c.on('close', () => { if (myGen === gen && c === conn) oppLeft(); });
-        c.on('error', () => { if (myGen === gen && c === conn) oppLeft(); });
+        c.on('data', (m) => { if (!mine()) return; pl.lastRecv = Date.now(); handle(pl, m); });
+        c.on('close', () => { if (mine()) playerLeft(pl); });
+        c.on('error', () => { if (mine()) playerLeft(pl); });
       });
 
       p.on('disconnected', () => {
-        // Lost the matchmaking server. An existing match keeps working; a waiting room tries to reconnect.
-        if (myGen === gen && !conn) { try { p.reconnect(); } catch { /* ignore */ } }
+        // Lost the matchmaking server. Matches keep working; a room still waiting tries to reconnect.
+        if (myGen === gen && room && !room.game) { try { p.reconnect(); } catch { /* ignore */ } }
       });
 
       p.on('error', (err) => {
         if (myGen !== gen) return;
-        if (err && err.type === 'unavailable-id' && attempt < 5) { host(attempt + 1); return; }
+        if (err && err.type === 'unavailable-id' && attempt < 5) { host(mode, attempt + 1); return; }
         if (!room) fail('COULD NOT REACH MATCHMAKER');
       });
     }
 
+    function sendLobby() {
+      const slots = SLOTS.map((_, i) => { const p = ready().find((q) => q.slot === i); return p ? p.id : null; });
+      const count = ready().length;
+      for (const p of ready()) sendTo(p, { t: 'lobby', code: room.code, you: p.id, host: p.local, slots, count });
+    }
+
     function startMatch() {
       room.game = new Game();
-      room.rematch = [false, false];
       room.overSent = false;
-      if (room.bot) room.bot.reset();
-      started = true;
-      sendPeer({ t: 'start', side: 1, code: room.code });
-      onMsg({ t: 'start', side: 0, code: room.code, bot: room.bot ? room.bot.label : undefined });
+      room.votes.clear();
+      room.bots = [];
+      const players = ready();
+      if (room.mode === '2v2') {
+        SLOTS.forEach((s, i) => {
+          const p = players.find((q) => q.slot === i);
+          if (p) { p.side = s.team; p.rods = ROLE_RODS[s.role]; p.role = s.role; }
+          else room.bots.push(new Bot(s.team, TEAM_BOT_LEVEL, ROLE_RODS[s.role]));
+        });
+      } else {
+        players.forEach((p, i) => { p.side = i; p.rods = ALL_RODS; p.role = null; });
+        if (room.mode === 'bot') room.bots.push(new Bot(1, room.botLevel));
+      }
+      for (const p of players) {
+        sendTo(p, {
+          t: 'start', mode: room.mode, code: room.code, side: p.side, rods: p.rods, role: p.role,
+          bot: room.mode === 'bot' ? room.bots[0].label : undefined,
+        });
+      }
       if (!loop) startLoop();
     }
 
@@ -142,45 +176,98 @@
           acc -= TICK;
           steps++;
           if (room.overSent) continue;
-          if (room.bot) room.bot.tick(room.game, TICK);
+          for (const b of room.bots) b.tick(room.game, TICK);
           room.game.update(TICK);
         }
         if (!steps || room.overSent) return;
-        const s = room.game.snapshot();
-        sendPeer(s);
-        onMsg(s);
+        sendAll(room.game.snapshot());
         if (room.game.phase === 'over') {
           room.overSent = true;
-          room.rematch = [false, false];
-          const o = { t: 'over', w: room.game.winner, sc: room.game.score.slice() };
-          sendPeer(o);
-          onMsg(o);
+          room.votes.clear();
+          sendAll({ t: 'over', w: room.game.winner, sc: room.game.score.slice() });
         }
       }, 1000 / 60);
     }
 
-    // input from either player (side 0 = host, local; side 1 = guest, over the wire)
-    function handle(side, m) {
-      if (!m || typeof m.t !== 'string' || !room) return;
-      const g = room.game;
-      switch (m.t) {
-        case 'off': if (g) g.setOffsets(side, m.v); break;
-        case 'rot': if (g) g.setRot(side, m.i, m.tgt, !!m.q); break;
-        case 'rematch': {
-          if (!g || g.phase !== 'over') return;
-          room.rematch[side] = true;
-          if (room.bot) room.rematch[1] = true; // the computer is always up for another
-          const r = { t: 'rematch', v: room.rematch.slice() };
-          sendPeer(r);
-          onMsg(r);
-          if (room.rematch[0] && room.rematch[1]) startMatch();
-          break;
-        }
-        case 'leave': if (side === 1) oppLeft(); break;
+    // Every human must vote; the computer always wants another game.
+    function maybeRematch() {
+      const humans = ready();
+      if (room.mode === 'bot' || humans.every((p) => room.votes.has(p.id))) { startMatch(); return; }
+      for (const p of humans) {
+        sendTo(p, {
+          t: 'rematch',
+          mine: room.votes.has(p.id),
+          others: humans.filter((q) => q !== p && room.votes.has(q.id)).length,
+          need: humans.length - 1,
+        });
       }
     }
 
-    // ---------------- guest ----------------
+    function handle(p, m) {
+      if (!m || typeof m.t !== 'string' || !room) return;
+      const g = room.game;
+      switch (m.t) {
+        case 'off': if (g) g.setOffsets(p.side, m.v, p.rods); break;
+        case 'rot': if (g && p.rods.includes(Number(m.i))) g.setRot(p.side, m.i, m.tgt); break;
+        case 'rematch':
+          if (!g || g.phase !== 'over') return;
+          room.votes.add(p.id);
+          maybeRematch();
+          break;
+        case 'slot': {
+          const i = Number(m.i);
+          if (room.mode !== '2v2' || g || !SLOTS[i] || room.players.some((q) => q.slot === i)) return;
+          p.slot = i;
+          sendLobby();
+          break;
+        }
+        case 'begin':
+          if (p.local && room.mode === '2v2' && !g && ready().length >= 2) startMatch();
+          break;
+        case 'leave':
+          if (!p.local) playerLeft(p);
+          break;
+      }
+    }
+
+    function playerLeft(p) {
+      if (!room || p.local || !room.players.includes(p)) return;
+      room.players = room.players.filter((q) => q !== p);
+      try { p.conn.close(); } catch { /* ignore */ }
+      if (!p.ready) { if (room.mode === '2v2') sendLobby(); return; }
+      if (room.mode === '1v1') { endWith({ t: 'oppLeft' }); return; }
+      if (!room.game) { sendLobby(); return; }
+      // 2v2 mid-match: a bot takes over that player's rods
+      room.bots.push(new Bot(p.side, TEAM_BOT_LEVEL, p.rods));
+      sendAll({ t: 'toast', msg: `P${p.id + 1} LEFT - A BOT TOOK OVER` });
+      if (room.game.phase === 'over') maybeRematch();
+    }
+
+    // =================================================================
+    // Heartbeat (both roles): catches tabs that vanish without saying goodbye
+    // =================================================================
+    function startHeartbeat(myGen) {
+      lastRecv = Date.now();
+      clearInterval(hb);
+      hb = setInterval(() => {
+        if (myGen !== gen) return;
+        const now = Date.now();
+        if (role === 'guest') {
+          rawSend(hostConn, { t: 'hb' });
+          if (now - lastRecv > TIMEOUT_MS) endWith({ t: 'oppLeft', host: true });
+        } else if (room) {
+          for (const p of room.players.slice()) {
+            if (p.local || !p.ready) continue;
+            rawSend(p.conn, { t: 'hb' });
+            if (now - p.lastRecv > TIMEOUT_MS) playerLeft(p);
+          }
+        }
+      }, HEARTBEAT_MS);
+    }
+
+    // =================================================================
+    // Guest
+    // =================================================================
     function join(code) {
       gen++;
       teardown();
@@ -193,20 +280,20 @@
       p.on('open', () => {
         if (myGen !== gen) return;
         const c = p.connect(PREFIX + code, CONN_OPTS);
-        conn = c;
+        hostConn = c;
         c.on('open', () => { if (myGen === gen) startHeartbeat(myGen); });
         c.on('data', (m) => {
-          if (myGen !== gen || c !== conn || !m) return;
+          if (myGen !== gen || c !== hostConn || !m) return;
           lastRecv = Date.now();
           if (m.t === 'hb') return;
-          if (m.t === 'leave') { oppLeft(); return; }
+          if (m.t === 'leave') { endWith({ t: 'oppLeft', host: true }); return; }
           if (m.t === 'error') { fail(m.msg); return; }
-          if (m.t === 'start') { started = true; clearTimeout(joinTimer); }
+          if (m.t === 'start' || m.t === 'lobby') { started = true; clearTimeout(joinTimer); }
           onMsg(m);
         });
         c.on('close', () => {
-          if (myGen !== gen || c !== conn) return;
-          if (started) oppLeft(); else fail('ROOM NOT FOUND');
+          if (myGen !== gen || c !== hostConn) return;
+          if (started) endWith({ t: 'oppLeft', host: true }); else fail('ROOM NOT FOUND');
         });
       });
 
@@ -214,32 +301,37 @@
         if (myGen !== gen) return;
         if (err && err.type === 'peer-unavailable') fail('ROOM NOT FOUND');
         else if (!started) fail('COULD NOT CONNECT');
-        // once playing, matchmaking-server hiccups don't matter; the heartbeat catches real drops
+        // once in a room, matchmaking-server hiccups don't matter; the heartbeat catches real drops
       });
     }
 
-    // ---------------- vs computer ----------------
-    // Runs exactly like hosting, with the bot standing in for the guest.
+    // =================================================================
+    // Offline vs computer: hosting with a bot in the guest's seat
+    // =================================================================
     function vsBot(level) {
       gen++;
       teardown();
       role = 'host';
-      room = { code: 'CPU', game: null, rematch: [false, false], overSent: false, bot: new window.FoosBot(1, level) };
+      room = newRoom('CPU', 'bot');
+      room.botLevel = level;
       startMatch();
     }
 
-    // ---------------- public API ----------------
+    // =================================================================
+    // Public API
+    // =================================================================
     return {
-      create: () => host(),
+      create: (mode) => host(mode === '2v2' ? '2v2' : '1v1'),
       join: (code) => join(code),
       bot: (level) => vsBot(level),
       send(m) {
-        if (role === 'host') handle(0, m);
-        else if (role === 'guest') sendPeer(m);
+        if (role === 'host' && room) handle(room.players[0], m);
+        else if (role === 'guest') rawSend(hostConn, m);
       },
       leave() {
         if (!role) return;
-        sendPeer({ t: 'leave' });
+        if (role === 'guest') rawSend(hostConn, { t: 'leave' });
+        else if (room) for (const p of room.players) if (!p.local) rawSend(p.conn, { t: 'leave' });
         gen++;
         teardown(300); // give the goodbye a moment to go out
       },
