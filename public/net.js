@@ -173,6 +173,7 @@
       loop = setInterval(() => {
         if (!room || !room.game) return;
         const now = performance.now();
+        if (room.paused) { last = now; return; }
         acc = Math.min(acc + (now - last) / 1000, 0.25);
         last = now;
         let steps = 0;
@@ -211,7 +212,14 @@
       if (!m || typeof m.t !== 'string' || !room) return;
       const g = room.game;
       switch (m.t) {
-        case 'off': if (g) g.setOffsets(p.side, m.v, p.rods); break;
+        case 'off':
+          if (!g) return;
+          g.setOffsets(p.side, m.v, p.rods);
+          if (m.a) g.setAngles(p.side, m.a, p.rods);
+          break;
+        case 'pause': // only when it's you against the computer
+          if (p.local && room.mode === 'bot') room.paused = !!m.on;
+          break;
         case 'rot': if (g && p.rods.includes(Number(m.i))) g.setRot(p.side, m.i, m.tgt); break;
         case 'rematch':
           if (!g || g.phase !== 'over') return;

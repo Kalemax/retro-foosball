@@ -23,24 +23,29 @@ between your two rods.
 
 ## Controls
 
-Arrow keys, controlling one rod at a time (it starts on your midfield).
+One rod at a time (it starts on your midfield). Pick how you swing with the **SWING** button
+on the menu (your choice is remembered in this browser).
 
-| Action | Keys |
-|---|---|
-| Tilt left / right | `←` / `→` |
-| Slide rod up / down | `↑` / `↓` |
-| Move to the rod on your left / right | `A` / `D` |
+| Action | Arrows mode | Mouse mode |
+|---|---|---|
+| Swing the rod back / forward | hold `←` / `→` | hold left click and drag left / right |
+| Slide rod up / down | `↑` / `↓` | `↑` / `↓` |
+| Move to the rod on your left / right | `A` / `D` | `A` / `D` |
+| Pause (only when playing the computer) | `Esc` | `Esc` |
 
 In 2v2 the keys are the same, and `A` / `D` switch between your role's two rods.
 
 `M` mutes the sound.
 
-**Tilting:** each tap turns the rod one notch (90°): tilted back, upright, or tilted forward.
-Tapping the direction it's already tilted does nothing.
+**Swinging:** the rod turns smoothly anywhere between all the way back (feet toward your goal)
+and all the way forward; it stays wherever you leave it. Holding an arrow swings quickly; with
+the mouse, the faster you drag, the faster it swings.
 
-**Shooting:** tilt back (`←`), then tap the other way (`→`) as the
-ball arrives to snap upright. The ball fires toward the other goal. Tilting forward and snapping
-back kicks it backward. While men are tilted, the ball rolls under them, so they don't block.
+**Shooting:** swing the foot through the ball. A hit counts when the foot is down at ball height,
+moving, and passes within a few pixels of the ball. Faster swings hit harder, and the ball goes
+the way the foot is moving (so a back-swing knocks it backward). Very slow swings lift over the
+ball without touching it. While the men are tilted far back or forward the ball rolls under them,
+so they don't block.
 
 **Sliding** eases in: a quick tap nudges the rod, and holding the key speeds it up.
 

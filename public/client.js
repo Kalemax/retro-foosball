@@ -56,6 +56,11 @@
     if (saved >= F.WIN_MIN && saved <= F.WIN_MAX) pickPts = saved;
   } catch { /* storage unavailable */ }
   let lastSentOff = '', lastSendT = 0;
+  // Swing input: 'keys' = hold Left/Right, 'mouse' = hold left click and drag sideways.
+  let swingMode = 'keys';
+  try { if (localStorage.getItem('foos.swing') === 'mouse') swingMode = 'mouse'; } catch { /* storage unavailable */ }
+  let drag = null;      // active mouse swing { id, x }
+  let paused = false;   // Esc pause (only when playing the computer)
   let particles = [];
   let shake = 0;
   let flashMsg = null; // { text, t }
@@ -201,6 +206,8 @@
     own.left = 1;
     own.right = 2;
     own.active = myRods.includes(2) ? 2 : myRods[myRods.length - 1];
+    paused = false;
+    drag = null;
     lastSentOff = '';
     disp.off.fill(0);
     disp.ang.fill(0);
@@ -237,7 +244,7 @@
   // =====================================================================
   function show(name) {
     screen = name;
-    for (const id of ['menu', 'lobby', 'lobby2', 'over', 'notice']) $(id).classList.toggle('hidden', id !== name);
+    for (const id of ['menu', 'lobby', 'lobby2', 'over', 'notice', 'pause']) $(id).classList.toggle('hidden', id !== name);
     $('banner').classList.toggle('hidden', !(name === 'menu' || name === 'lobby' || name === 'lobby2' || name === 'notice'));
     if (name === 'menu') { mySide = 0; snap = null; lobbyMsg = null; setFooter(ONE_V_ONE_CONTROLS); buildBg(); }
   }
@@ -309,13 +316,15 @@
 
   const FOOTERS = {
     hands: 'LEFT: <b>A</b>/<b>D</b> TILT · <b>W</b>/<b>S</b> SLIDE · <b>Q</b> SWAP &nbsp;|&nbsp; RIGHT: <b>J</b>/<b>L</b> TILT · <b>I</b>/<b>K</b> SLIDE · <b>O</b> SWAP &nbsp;|&nbsp; <b>M</b> MUTE',
-    single: '<b>LEFT</b>/<b>RIGHT</b> TILT · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> SWITCH ROD &nbsp;|&nbsp; <b>M</b> MUTE',
+    single: '{SWING} SWING · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> SWITCH ROD &nbsp;|&nbsp; <b>ESC</b> PAUSE (VS CPU) · <b>M</b> MUTE',
   };
+  const SWING_HINT = { keys: 'HOLD <b>LEFT</b>/<b>RIGHT</b>', mouse: 'HOLD CLICK + DRAG <b>LEFT</b>/<b>RIGHT</b>' };
   function setFooter(s) {
     const el = $('footer');
-    if (el.dataset.scheme === s) return;
-    el.dataset.scheme = s;
-    el.innerHTML = FOOTERS[s];
+    const tag = `${s}:${swingMode}`;
+    if (el.dataset.scheme === tag) return;
+    el.dataset.scheme = tag;
+    el.innerHTML = FOOTERS[s].replace('{SWING}', SWING_HINT[swingMode]);
     fit();
   }
 
@@ -365,6 +374,24 @@
   }
   $('ptsDown').onclick = () => { setPickPts(pickPts - 1); SFX.swap(); };
   $('ptsUp').onclick = () => { setPickPts(pickPts + 1); SFX.swap(); };
+  function setSwingMode(m) {
+    swingMode = m === 'mouse' ? 'mouse' : 'keys';
+    $('btnSwing').textContent = swingMode === 'mouse' ? 'SWING: MOUSE' : 'SWING: ARROWS';
+    try { localStorage.setItem('foos.swing', swingMode); } catch { /* storage unavailable */ }
+    setFooter(screen === 'game' ? scheme : ONE_V_ONE_CONTROLS);
+  }
+  $('btnSwing').onclick = () => { setSwingMode(swingMode === 'keys' ? 'mouse' : 'keys'); SFX.swap(); };
+  setSwingMode(swingMode);
+
+  function setPaused(on) {
+    paused = on;
+    send({ t: 'pause', on });
+    held.clear();
+    drag = null;
+    show(on ? 'pause' : 'game');
+  }
+  $('btnResume').onclick = () => setPaused(false);
+  $('btnPauseMenu').onclick = () => { paused = false; goMenu(); };
   setPickPts(pickPts);
   document.querySelectorAll('#lobby2 .slot').forEach((btn) => {
     btn.onclick = () => { if (btn.classList.contains('open')) { send({ t: 'slot', i: Number(btn.dataset.i) }); SFX.swap(); } };
@@ -409,14 +436,16 @@
     if (e.target && e.target.tagName === 'INPUT') return;
     audio();
     if (e.code === 'KeyM' && !e.repeat) { muted = !muted; toast(muted ? 'SOUND OFF' : 'SOUND ON'); return; }
+    if (e.code === 'Escape' && !e.repeat && mode === 'bot' && snap && snap.ph !== 'over' && (screen === 'game' || screen === 'pause')) {
+      setPaused(screen === 'game');
+      return;
+    }
     if (screen !== 'game' || !GAME_KEYS[scheme].has(e.code)) return;
     e.preventDefault();
     held.add(e.code);
     if (e.repeat || !snap || snap.ph === 'over') return;
     if (scheme === 'single') {
       switch (e.code) {
-        case 'ArrowLeft': rotate(own.active, -1); break;
-        case 'ArrowRight': rotate(own.active, 1); break;
         case 'KeyA': moveSelection(-1); break;
         case 'KeyD': moveSelection(1); break;
       }
@@ -433,6 +462,28 @@
   });
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', () => held.clear());
+
+  // Mouse swing: hold left click and drag; the sideways part of the drag turns the selected rod.
+  const stageEl = $('stage');
+  stageEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || screen !== 'game' || swingMode !== 'mouse' || scheme !== 'single' || !snap || snap.ph === 'over') return;
+    audio();
+    drag = { id: e.pointerId, x: e.clientX };
+    try { stageEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    stageEl.classList.add('swinging');
+    e.preventDefault();
+  });
+  stageEl.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    drag.x = e.clientX;
+    if (!dx || screen !== 'game') return;
+    const k = own.active;
+    own.ang[k] = clamp(own.ang[k] + dx / F.MOUSE_PX_PER_QUARTER, -1, 1);
+  });
+  const endDrag = (e) => { if (drag && e.pointerId === drag.id) { drag = null; stageEl.classList.remove('swinging'); } };
+  stageEl.addEventListener('pointerup', endDrag);
+  stageEl.addEventListener('pointercancel', endDrag);
 
   // 'single' scheme: A/D step the selected rod left/right among the rods you control.
   function moveSelection(d) {
@@ -459,7 +510,7 @@
   // =====================================================================
   // Update
   // =====================================================================
-  function isLive() { return !!snap && (screen === 'game' || screen === 'over'); }
+  function isLive() { return !!snap && (screen === 'game' || screen === 'over' || screen === 'pause'); }
 
   function update(dt, now) {
     if (isLive()) {
@@ -473,22 +524,30 @@
           const t = F.RODS[F.OWN[mySide][k]].travel;
           own.off[k] = clamp(own.off[k] + d * wsign * speed * dt, -t, t);
         };
-        if (scheme === 'single') slide(0, own.active, 'ArrowUp', 'ArrowDown');
-        else {
+        if (scheme === 'single') {
+          slide(0, own.active, 'ArrowUp', 'ArrowDown');
+          if (swingMode === 'keys') {
+            const d = (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0);
+            const k = own.active;
+            if (d) own.ang[k] = clamp(own.ang[k] + d * F.SWING_KEY_SPEED * dt, -1, 1);
+          }
+        } else {
           slide(0, own.left, 'KeyW', 'KeyS');
           slide(1, own.right, 'KeyI', 'KeyK');
         }
-        const key = own.off.map((v) => v.toFixed(1)).join(',');
-        if (key !== lastSentOff && now - lastSendT > 15) {
+        const key = own.off.map((v) => v.toFixed(1)).join(',') + '|' + own.ang.map((v) => v.toFixed(3)).join(',');
+        if (key !== lastSentOff && now - lastSendT > 12) {
           lastSentOff = key;
           lastSendT = now;
-          send({ t: 'off', v: own.off.map((v) => Math.round(v * 10) / 10) });
+          send({ t: 'off', v: own.off.map((v) => Math.round(v * 10) / 10), a: own.ang.map((v) => Math.round(v * 1000) / 1000) });
         }
       }
-      const st = F.ROT_SPEED * dt;
-      for (let k = 0; k < 4; k++) {
-        const d = own.tgt[k] - own.ang[k];
-        own.ang[k] = Math.abs(d) <= st ? own.tgt[k] : own.ang[k] + Math.sign(d) * st;
+      if (scheme === 'hands') { // two-hand scheme still turns in notches toward a target
+        const st = F.ROT_SPEED * dt;
+        for (let k = 0; k < 4; k++) {
+          const d = own.tgt[k] - own.ang[k];
+          own.ang[k] = Math.abs(d) <= st ? own.tgt[k] : own.ang[k] + Math.sign(d) * st;
+        }
       }
       const a = Math.min(1, dt * 25);
       for (let ri = 0; ri < 8; ri++) {
@@ -496,7 +555,7 @@
         disp.ang[ri] += (snap.a[ri] - disp.ang[ri]) * Math.min(1, dt * 40);
       }
       // ball: extrapolate a hair past the last snapshot, then smooth
-      const age = Math.min(0.05, (now - snapTime) / 1000);
+      const age = paused ? 0 : Math.min(0.05, (now - snapTime) / 1000);
       let tx = snap.b[0], ty = snap.b[1];
       if (snap.ph === 'play') { tx += snap.b[2] * age; ty += snap.b[3] * age; }
       if (Math.hypot(tx - disp.bx, ty - disp.by) > 120) { disp.bx = tx; disp.by = ty; }

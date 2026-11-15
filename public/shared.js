@@ -15,7 +15,20 @@
     SLIDE_MIN: 140,      // starting slide speed (world units / s)
     SLIDE_MAX: 360,      // top slide speed after holding for SLIDE_RAMP seconds
     SLIDE_RAMP: 0.45,
-    ROT_SPEED: 12,       // tilt speed (quarter turns / s)
+    ROT_SPEED: 12,       // default turn speed for setRot (quarter turns / s)
+    // Continuous swing. A rod's angle runs from -1 (feet swung all the way back, toward
+    // your own goal) to +1 (all the way forward); 0 is upright.
+    FOLLOW_SPEED: 40,    // how fast the host catches a rod up to the angle a player sent
+    SWING_KEY_SPEED: 9,  // holding Left/Right turns the rod this fast (quarter turns / s)
+    MOUSE_PX_PER_QUARTER: 70, // mouse drag distance (screen px) for a quarter turn
+    LEG: 28,             // hip-to-toe length; the foot sits LEG*sin(angle) in front of the rod
+    FOOT_LOW: 0.6,       // the foot is down at ball height while |angle| is below this
+    SWING_MIN: 3,        // slower swings than this pass over the ball without hitting it
+    HIT_REACH: 22,       // a swing hits a ball up to this far ahead of the foot...
+    HIT_BEHIND: 8,       // ...or just behind it (so fast feet can't skip past the ball)
+    SWING_POWER_BASE: 450, // shot speed = base + foot speed * mult, capped
+    SWING_POWER_MULT: 1.5,
+    SWING_POWER_MAX: 1450,
     WIN_SCORE: 5,        // default points to win; rooms can pick WIN_MIN..WIN_MAX
     WIN_MIN: 3,
     WIN_MAX: 10,

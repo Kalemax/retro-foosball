@@ -12,6 +12,8 @@
   const { H } = C;
   const R = C.BALL_R;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const STRIKE_SPEED = 10;  // quarter turns / s, about a human's held-arrow swing
+  const WIND_SLOW = 2.5;    // below SWING_MIN, so it can't hit anything
 
   const LEVELS = {
     easy:   { label: 'EASY',   delay: 0.30, speed: 0.45, aim: 34, shootChance: 0.45, maxShotSpeed: 260 },
@@ -128,7 +130,7 @@
       st.cool -= dt;
       st.t += dt;
       if (!playing) {
-        if (st.mode !== 'idle') { g.setRot(this.side, k, 0); st.mode = 'idle'; }
+        if (st.mode !== 'idle') { g.setRot(this.side, k, 0, WIND_SLOW); st.mode = 'idle'; }
         return;
       }
       const aligned = def.men.some((m) => Math.abs(seen.y - (H / 2 + m + this.off[k])) < C.MAN_HY + R);
@@ -143,13 +145,16 @@
           if (Math.random() < this.p.shootChance) {
             st.mode = 'wind';
             st.t = 0;
-            g.setRot(this.side, k, -1); // tilt back
+            // Wind up. A ball resting behind the man would get swept backward by a fast
+            // back-swing, so in that case lift the feet slowly over it.
+            g.setRot(this.side, k, -1, along > 8 ? STRIKE_SPEED : WIND_SLOW);
           }
         }
       } else if (st.mode === 'wind') {
         const inZone = along > -C.KICK_BACK + 6 && along < C.KICK_FRONT - 4;
-        if ((inZone && st.t > 0.07) || st.t > 0.7) {
-          g.setRot(this.side, k, 0); // snap upright: strike
+        const wound = g.rods[this.rods[k]].ang <= -0.55;
+        if ((inZone && wound) || st.t > 0.9) {
+          g.setRot(this.side, k, 0, STRIKE_SPEED); // swing through: strike
           st.mode = 'idle';
           st.cool = 0.3;
         }

@@ -31,7 +31,7 @@
             <button id="ptsDown" class="btn small ghost" aria-label="Fewer points">-</button>
             <span id="ptsVal" class="pts">5</span>
             <button id="ptsUp" class="btn small ghost" aria-label="More points">+</button>
-            <span class="label">POINTS</span>
+            <button id="btnSwing" class="btn small ghost swing">SWING: ARROWS</button>
           </div>
           <div class="or">- OR JOIN A FRIEND -</div>
           <div class="row">
@@ -47,11 +47,11 @@
           <div id="menuErr" class="err"></div>
         </div>
         <div class="howto">
-          <div><span class="tag">ARROW KEYS</span> - ONE ROD AT A TIME</div>
-          <div><b>LEFT</b>/<b>RIGHT</b> TILT &nbsp; <b>UP</b>/<b>DOWN</b> SLIDE</div>
-          <div><b>A</b>/<b>D</b> MOVE TO THE ROD ON YOUR LEFT/RIGHT</div>
+          <div><span class="tag">ONE ROD AT A TIME</span> - <b>A</b>/<b>D</b> MOVE TO THE ROD ON YOUR LEFT/RIGHT</div>
+          <div><b>UP</b>/<b>DOWN</b> SLIDE &nbsp; <span class="tag">SWING</span> HOLD <b>LEFT</b>/<b>RIGHT</b></div>
+          <div>(MOUSE MODE: HOLD LEFT CLICK AND DRAG LEFT/RIGHT TO SWING)</div>
           <div><span class="tag">2V2</span> SAME KEYS - <b>A</b>/<b>D</b> SWITCH BETWEEN YOUR 2 RODS</div>
-          <div class="tip">TO SHOOT: TAP LEFT TO TILT BACK, THEN RIGHT TO SNAP UPRIGHT</div>
+          <div class="tip">TO SHOOT: SWING THE FOOT THROUGH THE BALL - FASTER SWINGS HIT HARDER</div>
         </div>
       </div>
 
@@ -114,6 +114,17 @@
         </div>
       </div>
 
+      <div id="pause" class="screen hidden">
+        <div class="panel">
+          <div class="title">PAUSED</div>
+          <div class="label">PRESS ESC TO RESUME</div>
+          <div class="row">
+            <button id="btnResume" class="btn">RESUME</button>
+            <button id="btnPauseMenu" class="btn ghost">MENU</button>
+          </div>
+        </div>
+      </div>
+
       <div id="notice" class="screen hidden">
         <div class="panel">
           <div id="noticeText" class="title small">OPPONENT LEFT</div>
@@ -126,8 +137,8 @@
   </div>
 
   <div id="footer">
-    <b>LEFT</b>/<b>RIGHT</b> TILT · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> SWITCH ROD
-    &nbsp;|&nbsp; <b>M</b> MUTE
+    HOLD <b>LEFT</b>/<b>RIGHT</b> SWING · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> SWITCH ROD
+    &nbsp;|&nbsp; <b>ESC</b> PAUSE (VS CPU) · <b>M</b> MUTE
   </div>
 
   <script src="vendor/peerjs.min.js"></script>
