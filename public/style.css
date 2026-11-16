@@ -122,7 +122,6 @@ body {
 .points { gap: 8px; }
 .points .btn { padding: 5px 9px; }
 .pts { font-size: 14px; color: #ffe14d; min-width: 30px; text-align: center; }
-.points .btn.swing { margin-left: 8px; padding: 5px 8px; }
 #stage.swinging { cursor: grabbing; }
 #pause { background: rgba(10, 13, 24, 0.6); }
 #over, #notice { background: rgba(10, 13, 24, 0.55); }

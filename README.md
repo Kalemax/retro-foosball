@@ -23,15 +23,15 @@ between your two rods.
 
 ## Controls
 
-One rod at a time (it starts on your midfield). Pick how you swing with the **SWING** button
-on the menu (your choice is remembered in this browser).
+One rod at a time (it starts on your midfield). You can swing with the arrows or the mouse,
+whichever you like, at any time.
 
-| Action | Arrows mode | Mouse mode |
-|---|---|---|
-| Swing the rod back / forward | hold `←` / `→` | hold left click and drag left / right |
-| Slide rod up / down | `↑` / `↓` | `↑` / `↓` |
-| Move to the rod on your left / right | `A` / `D` | `A` / `D` |
-| Pause (only when playing the computer) | `Esc` | `Esc` |
+| Action | Keys / mouse |
+|---|---|
+| Swing the rod back / forward | hold `←` / `→`, or hold left click and drag the mouse left / right |
+| Slide rod up / down | `↑` / `↓` |
+| Move to the rod on your left / right | `A` / `D` |
+| Pause (only when playing the computer) | `Esc` |
 
 In 2v2 the keys are the same, and `A` / `D` switch between your role's two rods.
 

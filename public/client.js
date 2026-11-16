@@ -56,9 +56,7 @@
     if (saved >= F.WIN_MIN && saved <= F.WIN_MAX) pickPts = saved;
   } catch { /* storage unavailable */ }
   let lastSentOff = '', lastSendT = 0;
-  // Swing input: 'keys' = hold Left/Right, 'mouse' = hold left click and drag sideways.
-  let swingMode = 'keys';
-  try { if (localStorage.getItem('foos.swing') === 'mouse') swingMode = 'mouse'; } catch { /* storage unavailable */ }
+  // Swinging works two ways at once: hold Left/Right, or hold left click and drag sideways.
   let drag = null;      // active mouse swing { id, x }
   let paused = false;   // Esc pause (only when playing the computer)
   let particles = [];
@@ -318,13 +316,12 @@
     hands: 'LEFT: <b>A</b>/<b>D</b> TILT · <b>W</b>/<b>S</b> SLIDE · <b>Q</b> SWAP &nbsp;|&nbsp; RIGHT: <b>J</b>/<b>L</b> TILT · <b>I</b>/<b>K</b> SLIDE · <b>O</b> SWAP &nbsp;|&nbsp; <b>M</b> MUTE',
     single: '{SWING} SWING · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> SWITCH ROD &nbsp;|&nbsp; <b>ESC</b> PAUSE (VS CPU) · <b>M</b> MUTE',
   };
-  const SWING_HINT = { keys: 'HOLD <b>LEFT</b>/<b>RIGHT</b>', mouse: 'HOLD CLICK + DRAG <b>LEFT</b>/<b>RIGHT</b>' };
+  const SWING_HINT = 'HOLD <b>LEFT</b>/<b>RIGHT</b> OR CLICK + DRAG';
   function setFooter(s) {
     const el = $('footer');
-    const tag = `${s}:${swingMode}`;
-    if (el.dataset.scheme === tag) return;
-    el.dataset.scheme = tag;
-    el.innerHTML = FOOTERS[s].replace('{SWING}', SWING_HINT[swingMode]);
+    if (el.dataset.scheme === s) return;
+    el.dataset.scheme = s;
+    el.innerHTML = FOOTERS[s].replace('{SWING}', SWING_HINT);
     fit();
   }
 
@@ -374,14 +371,6 @@
   }
   $('ptsDown').onclick = () => { setPickPts(pickPts - 1); SFX.swap(); };
   $('ptsUp').onclick = () => { setPickPts(pickPts + 1); SFX.swap(); };
-  function setSwingMode(m) {
-    swingMode = m === 'mouse' ? 'mouse' : 'keys';
-    $('btnSwing').textContent = swingMode === 'mouse' ? 'SWING: MOUSE' : 'SWING: ARROWS';
-    try { localStorage.setItem('foos.swing', swingMode); } catch { /* storage unavailable */ }
-    setFooter(screen === 'game' ? scheme : ONE_V_ONE_CONTROLS);
-  }
-  $('btnSwing').onclick = () => { setSwingMode(swingMode === 'keys' ? 'mouse' : 'keys'); SFX.swap(); };
-  setSwingMode(swingMode);
 
   function setPaused(on) {
     paused = on;
@@ -466,7 +455,7 @@
   // Mouse swing: hold left click and drag; the sideways part of the drag turns the selected rod.
   const stageEl = $('stage');
   stageEl.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || screen !== 'game' || swingMode !== 'mouse' || scheme !== 'single' || !snap || snap.ph === 'over') return;
+    if (e.button !== 0 || screen !== 'game' || scheme !== 'single' || !snap || snap.ph === 'over') return;
     audio();
     drag = { id: e.pointerId, x: e.clientX };
     try { stageEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -526,11 +515,9 @@
         };
         if (scheme === 'single') {
           slide(0, own.active, 'ArrowUp', 'ArrowDown');
-          if (swingMode === 'keys') {
-            const d = (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0);
-            const k = own.active;
-            if (d) own.ang[k] = clamp(own.ang[k] + d * F.SWING_KEY_SPEED * dt, -1, 1);
-          }
+          const d = (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0);
+          const k = own.active;
+          if (d) own.ang[k] = clamp(own.ang[k] + d * F.SWING_KEY_SPEED * dt, -1, 1);
         } else {
           slide(0, own.left, 'KeyW', 'KeyS');
           slide(1, own.right, 'KeyI', 'KeyK');
