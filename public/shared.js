@@ -15,7 +15,11 @@
     SLIDE_MIN: 140,      // starting slide speed (world units / s)
     SLIDE_MAX: 360,      // top slide speed after holding for SLIDE_RAMP seconds
     SLIDE_RAMP: 0.45,
-    ROT_SPEED: 12,       // tilt speed (quarter turns / s)
+    // Kicks: a key press flicks the men's feet out and straight back to upright.
+    KICK_WINDOW: 0.1,    // seconds a kick can catch the ball (so it can meet a ball rolling in)
+    KICK_COOLDOWN: 0.2,  // minimum time between kicks on the same rod
+    FLICK_TIME: 0.14,    // length of the feet-out-and-back animation
+    FLICK_ANGLE: 0.42,   // how far the feet flick out (kept low so the men still block)
     WIN_SCORE: 5,        // default points to win; rooms can pick WIN_MIN..WIN_MAX
     WIN_MIN: 3,
     WIN_MAX: 10,

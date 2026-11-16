@@ -212,7 +212,7 @@
       const g = room.game;
       switch (m.t) {
         case 'off': if (g) g.setOffsets(p.side, m.v, p.rods); break;
-        case 'rot': if (g && p.rods.includes(Number(m.i))) g.setRot(p.side, m.i, m.tgt); break;
+        case 'kick': if (g && p.rods.includes(Number(m.i))) g.kick(p.side, m.i, m.d); break;
         case 'rematch':
           if (!g || g.phase !== 'over') return;
           room.votes.add(p.id);

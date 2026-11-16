@@ -1,11 +1,11 @@
 // Computer opponent. Each tick it reads the match and drives its four rods through the
-// same setOffsets/setRot calls a human player's inputs use.
+// same setOffsets/kick calls a human player's inputs use.
 //
 // How it plays:
 //  - It "sees" the ball a fraction of a second late (reaction time) and aims with some error.
 //  - Every rod slides to line a man up with where the ball will cross it.
 //  - Rods the ball is about to be shot past slide out of the way (so it doesn't block itself).
-//  - When a slow ball sits or rolls in front of a man, it tilts back and snaps upright to shoot.
+//  - When a slow ball sits or rolls into a man's reach, it kicks it forward.
 (function (root) {
   'use strict';
   const C = typeof module !== 'undefined' && module.exports ? require('./shared.js') : root.FOOS;
@@ -126,33 +126,15 @@
     shoot(g, k, def, seen, along, speed, playing, dt) {
       const st = this.state[k];
       st.cool -= dt;
-      st.t += dt;
-      if (!playing) {
-        if (st.mode !== 'idle') { g.setRot(this.side, k, 0); st.mode = 'idle'; }
-        return;
-      }
+      if (!playing || st.cool > 0) return;
       const aligned = def.men.some((m) => Math.abs(seen.y - (H / 2 + m + this.off[k])) < C.MAN_HY + R);
-      const approaching = -seen.vx * this.fwd > 30; // rolling back toward this rod from the front
-
-      if (st.mode === 'idle') {
-        // A forward strike reaches a little behind the rod too, so a ball resting
-        // against the back of a man is still shootable.
-        const close = along > -C.KICK_BACK + 4 && (along < 45 || (approaching && along < 110));
-        if (st.cool <= 0 && aligned && close && speed < this.p.maxShotSpeed) {
-          st.cool = 0.35;
-          if (Math.random() < this.p.shootChance) {
-            st.mode = 'wind';
-            st.t = 0;
-            g.setRot(this.side, k, -1); // tilt back
-          }
-        }
-      } else if (st.mode === 'wind') {
-        const inZone = along > -C.KICK_BACK + 6 && along < C.KICK_FRONT - 4;
-        if ((inZone && st.t > 0.07) || st.t > 0.7) {
-          g.setRot(this.side, k, 0); // snap upright: strike
-          st.mode = 'idle';
-          st.cool = 0.3;
-        }
+      // Kick forward when the ball is in a man's reach (a kick also reaches a little behind
+      // the rod), or about to roll into reach within the kick's short window.
+      const rollingIn = Math.max(0, -seen.vx * this.fwd) * C.KICK_WINDOW * 0.6;
+      const inReach = along > -C.KICK_BACK + 4 && along < C.KICK_FRONT - 4 + rollingIn;
+      if (aligned && inReach && speed < this.p.maxShotSpeed) {
+        st.cool = 0.35;
+        if (Math.random() < this.p.shootChance) g.kick(this.side, k, 1);
       }
     }
   }

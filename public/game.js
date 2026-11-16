@@ -15,7 +15,7 @@ class Game {
     this.winScore = clamp(w, C.WIN_MIN, C.WIN_MAX);
     this.score = [0, 0];
     this.events = [];
-    this.rods = C.RODS.map(() => ({ off: 0, prevOff: 0, vy: 0, ang: 0, tgt: 0, kick: null }));
+    this.rods = C.RODS.map(() => ({ off: 0, prevOff: 0, vy: 0, ang: 0, kick: null, kickCool: 0, flick: 0, flickDir: 0 }));
     this.ball = { x: W / 2, y: H / 2, vx: 0, vy: 0 };
     this.winner = -1;
     this.still = 0;
@@ -39,17 +39,19 @@ class Game {
     });
   }
 
-  // tgt: -1 = tilted back (feet toward own goal), 0 = upright, 1 = tilted forward.
-  // Snapping back to upright from a tilt is a shot.
-  setRot(side, k, tgt) {
+  // An instant kick on rod k: dir +1 = toward the opponent's goal, -1 = back toward your own.
+  // The feet flick out and straight back to upright; a ball within a man's reach during the
+  // short KICK_WINDOW gets hit that way. The men never stay turned.
+  kick(side, k, dir) {
     k = Number(k);
-    if (!(k >= 0 && k < 4)) return;
-    tgt = clamp(Math.round(Number(tgt)) || 0, -1, 1);
+    dir = Math.sign(Number(dir));
+    if (!(k >= 0 && k < 4) || !dir) return;
     const rod = this.rods[C.OWN[side][k]];
-    const prev = rod.tgt;
-    if (prev === tgt) return;
-    rod.tgt = tgt;
-    if (prev !== 0 && tgt === 0) rod.kick = { dir: -prev, t: 0.2, done: false };
+    if (rod.kickCool > 0) return;
+    rod.kick = { dir, t: C.KICK_WINDOW, done: false };
+    rod.kickCool = C.KICK_COOLDOWN;
+    rod.flick = C.FLICK_TIME;
+    rod.flickDir = dir;
   }
 
   // ---- serving --------------------------------------------------------------
@@ -132,11 +134,16 @@ class Game {
     }
   }
 
+  // Animates kick flicks: the feet swing out and back, so the angle is only ever briefly off zero.
   rotStep(dt) {
-    const st = C.ROT_SPEED * dt;
     for (const rod of this.rods) {
-      const d = rod.tgt - rod.ang;
-      rod.ang = Math.abs(d) <= st ? rod.tgt : rod.ang + Math.sign(d) * st;
+      if (rod.kickCool > 0) rod.kickCool -= dt;
+      if (rod.flick > 0) {
+        rod.flick = Math.max(0, rod.flick - dt);
+        rod.ang = rod.flickDir * C.FLICK_ANGLE * Math.sin(Math.PI * (1 - rod.flick / C.FLICK_TIME));
+      } else {
+        rod.ang = 0;
+      }
     }
   }
 
@@ -184,7 +191,6 @@ class Game {
     const rod = this.rods[i];
     const def = C.RODS[i];
     const kd = rod.kick.dir;
-    if (kd * rod.ang < -0.8) return; // the swing hasn't started coming through yet
     const fwd = def.owner === 0 ? 1 : -1;
     const wdir = kd * fwd; // world x-direction of the strike
     const b = this.ball;

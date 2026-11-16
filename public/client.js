@@ -3,9 +3,9 @@
   const F = window.FOOS;
 
   // Controls for 1v1 and vs-computer matches:
-  //   'hands'  - two rods at once: A/D tilt, W/S slide, Q swap (left hand);
-  //              J/L tilt, I/K slide, O swap (right hand)
-  //   'single' - one rod at a time: arrows tilt/slide, A/D move the selection left/right
+  //   'hands'  - two rods at once: A/D kick, W/S slide, Q swap (left hand);
+  //              J/L kick, I/K slide, O swap (right hand)
+  //   'single' - one rod at a time: Left/Right kick, Up/Down slide, A/D move the selection
   // 2v2 always uses 'single', limited to your role's two rods.
   const ONE_V_ONE_CONTROLS = 'hands';
 
@@ -41,7 +41,8 @@
   const disp = { bx: F.W / 2, by: F.H / 2, off: new Array(8).fill(0), ang: new Array(8).fill(0) };
   // Your side's rods in [goalie, defense, midfield, attack] order. left/right are the two
   // held rods in the 'hands' scheme; active is the one rod in the 'single' scheme.
-  const own = { off: [0, 0, 0, 0], tgt: [0, 0, 0, 0], ang: [0, 0, 0, 0], left: 1, right: 2, active: 2 };
+  // flick/flickDir/kcool mirror the host's kick animation and cooldown for instant feedback.
+  const own = { off: [0, 0, 0, 0], ang: [0, 0, 0, 0], flick: [0, 0, 0, 0], flickDir: [0, 0, 0, 0], kcool: [0, 0, 0, 0], left: 1, right: 2, active: 2 };
   const held = new Set();
   const slideHeld = [0, 0]; // seconds each hand has been sliding (for ease-in)
   let mode = '1v1';           // '1v1' | '2v2' | 'bot'
@@ -196,7 +197,8 @@
     rematchInfo = null;
     clearTimeout(overTimer);
     own.off = [0, 0, 0, 0];
-    own.tgt = [0, 0, 0, 0];
+    own.flick = [0, 0, 0, 0];
+    own.kcool = [0, 0, 0, 0];
     own.ang = [0, 0, 0, 0];
     own.left = 1;
     own.right = 2;
@@ -308,8 +310,8 @@
   }
 
   const FOOTERS = {
-    hands: 'LEFT: <b>A</b>/<b>D</b> TILT · <b>W</b>/<b>S</b> SLIDE · <b>Q</b> SWAP &nbsp;|&nbsp; RIGHT: <b>J</b>/<b>L</b> TILT · <b>I</b>/<b>K</b> SLIDE · <b>O</b> SWAP &nbsp;|&nbsp; <b>M</b> MUTE',
-    single: '<b>LEFT</b>/<b>RIGHT</b> TILT · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> SWITCH ROD &nbsp;|&nbsp; <b>M</b> MUTE',
+    hands: 'LEFT: <b>A</b>/<b>D</b> KICK · <b>W</b>/<b>S</b> SLIDE · <b>Q</b> SWAP &nbsp;|&nbsp; RIGHT: <b>J</b>/<b>L</b> KICK · <b>I</b>/<b>K</b> SLIDE · <b>O</b> SWAP &nbsp;|&nbsp; <b>M</b> MUTE',
+    single: '<b>LEFT</b>/<b>RIGHT</b> KICK · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> SWITCH ROD &nbsp;|&nbsp; <b>M</b> MUTE',
   };
   function setFooter(s) {
     const el = $('footer');
@@ -415,19 +417,19 @@
     if (e.repeat || !snap || snap.ph === 'over') return;
     if (scheme === 'single') {
       switch (e.code) {
-        case 'ArrowLeft': rotate(own.active, -1); break;
-        case 'ArrowRight': rotate(own.active, 1); break;
+        case 'ArrowLeft': kick(own.active, -1); break;
+        case 'ArrowRight': kick(own.active, 1); break;
         case 'KeyA': moveSelection(-1); break;
         case 'KeyD': moveSelection(1); break;
       }
       return;
     }
     switch (e.code) {
-      case 'KeyA': rotate(own.left, -1); break;
-      case 'KeyD': rotate(own.left, 1); break;
+      case 'KeyA': kick(own.left, -1); break;
+      case 'KeyD': kick(own.left, 1); break;
       case 'KeyQ': own.left = own.left === 0 ? 1 : 0; SFX.swap(); break;
-      case 'KeyJ': rotate(own.right, -1); break;
-      case 'KeyL': rotate(own.right, 1); break;
+      case 'KeyJ': kick(own.right, -1); break;
+      case 'KeyL': kick(own.right, 1); break;
       case 'KeyO': own.right = own.right === 2 ? 3 : 2; SFX.swap(); break;
     }
   });
@@ -445,14 +447,14 @@
   }
 
   // Left on your screen always means "toward your own goal" (-1), right means "toward theirs" (+1).
-  // Each tap turns the rod one notch (90 degrees): back <-> upright <-> forward. Tapping the
-  // way it's already tilted does nothing. Snapping back to upright from a tilt shoots.
-  function rotate(k, d) {
-    const prev = own.tgt[k];
-    const nt = clamp(prev + d, -1, 1);
-    if (nt === prev) return;
-    own.tgt[k] = nt;
-    send({ t: 'rot', i: k, tgt: nt });
+  // A press kicks that way: the feet flick out and straight back to upright, hitting the ball
+  // if it's within a man's reach. The rod never stays turned.
+  function kick(k, d) {
+    if (own.kcool[k] > 0) return;
+    own.kcool[k] = F.KICK_COOLDOWN;
+    own.flick[k] = F.FLICK_TIME;
+    own.flickDir[k] = d;
+    send({ t: 'kick', i: k, d });
     SFX.tilt();
   }
 
@@ -485,10 +487,12 @@
           send({ t: 'off', v: own.off.map((v) => Math.round(v * 10) / 10) });
         }
       }
-      const st = F.ROT_SPEED * dt;
-      for (let k = 0; k < 4; k++) {
-        const d = own.tgt[k] - own.ang[k];
-        own.ang[k] = Math.abs(d) <= st ? own.tgt[k] : own.ang[k] + Math.sign(d) * st;
+      for (let k = 0; k < 4; k++) { // kick flick: feet out and straight back
+        if (own.kcool[k] > 0) own.kcool[k] -= dt;
+        if (own.flick[k] > 0) {
+          own.flick[k] = Math.max(0, own.flick[k] - dt);
+          own.ang[k] = own.flickDir[k] * F.FLICK_ANGLE * Math.sin(Math.PI * (1 - own.flick[k] / F.FLICK_TIME));
+        } else own.ang[k] = 0;
       }
       const a = Math.min(1, dt * 25);
       for (let ri = 0; ri < 8; ri++) {

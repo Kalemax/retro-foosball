@@ -16,7 +16,7 @@ are played by Normal bots. There's also a NEUTRAL spot that isn't on either team
 to free up your spot (handy when teammates want to swap roles and the other team is full).
 The match can't start while anyone is standing in the neutral spot.
 If someone drops out mid-game, a bot takes over their rods.
-In 2v2 everyone controls one rod at a time: Left/Right tilt, Up/Down slide, A/D switch
+In 2v2 everyone controls one rod at a time: Left/Right kick, Up/Down slide, A/D switch
 between your two rods.
 
 **Play it:** https://retro-foosball.vercel.app
@@ -25,18 +25,18 @@ between your two rods.
 
 | | Left hand (goalie + defense) | Right hand (midfield + attack) |
 |---|---|---|
-| Tilt left / right | `A` / `D` | `J` / `L` |
+| Kick left / right | `A` / `D` | `J` / `L` |
 | Slide rod up / down | `W` / `S` | `I` / `K` |
 | Swap between your two rods | `Q` | `O` |
 
 `M` mutes the sound.
 
-**Tilting:** each tap turns the rod one notch (90°): tilted back, upright, or tilted forward.
-Tapping the direction it's already tilted does nothing.
-
-**Shooting:** tilt back (`A` / `J`; `←` in 2v2), then tap the other way (`D` / `L`; `→`) as the
-ball arrives to snap upright. The ball fires toward the other goal. Tilting forward and snapping
-back kicks it backward. While men are tilted, the ball rolls under them, so they don't block.
+**Kicking:** each press kicks that way. The men's feet flick out and go straight back to
+upright (they never stay turned), and a ball within a man's reach is hit left or right.
+Right (`D` / `L`; `→` in 2v2) shoots toward the other goal; left knocks the ball back toward your
+own end. Time it as the ball reaches your man. A kick also catches a ball that rolls in during
+the next tenth of a second. Each rod can kick again after 0.2 s. Your men are always upright, so
+they always block.
 
 **Sliding** eases in: a quick tap nudges the rod, and holding the key speeds it up.
 
