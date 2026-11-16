@@ -23,17 +23,21 @@ between your two rods.
 
 ## Controls
 
-| | Left hand (goalie + defense) | Right hand (midfield + attack) |
-|---|---|---|
-| Kick left / right | `A` / `D` | `J` / `L` |
-| Slide rod up / down | `W` / `S` | `I` / `K` |
-| Swap between your two rods | `Q` | `O` |
+One rod at a time (it starts on your midfield).
+
+| Action | Keys |
+|---|---|
+| Kick left / right | `←` / `→` |
+| Slide rod up / down | `↑` / `↓` |
+| Move to the rod on your left / right | `A` / `D` |
+
+In 2v2 the keys are the same, and `A` / `D` switch between your role's two rods.
 
 `M` mutes the sound.
 
 **Kicking:** each press kicks that way. The men's feet flick out and go straight back to
 upright (they never stay turned), and a ball within a man's reach is hit left or right.
-Right (`D` / `L`; `→` in 2v2) shoots toward the other goal; left knocks the ball back toward your
+Right (`→`) shoots toward the other goal; left knocks the ball back toward your
 own end. Time it as the ball reaches your man. A kick also catches a ball that rolls in during
 the next tenth of a second. Each rod can kick again after 0.2 s. Your men are always upright, so
 they always block.

@@ -7,7 +7,7 @@
   //              J/L kick, I/K slide, O swap (right hand)
   //   'single' - one rod at a time: Left/Right kick, Up/Down slide, A/D move the selection
   // 2v2 always uses 'single', limited to your role's two rods.
-  const ONE_V_ONE_CONTROLS = 'hands';
+  const ONE_V_ONE_CONTROLS = 'single'; // A/D pick the rod, Left/Right kick, Up/Down slide
 
   // ---- layout (internal pixel resolution, scaled up with nearest-neighbour) ----
   const CW = 640, CH = 416;
