@@ -29,6 +29,12 @@
     SWING_POWER_BASE: 450, // shot speed = base + foot speed * mult, capped
     SWING_POWER_MULT: 1.5,
     SWING_POWER_MAX: 1450,
+    // 360 spin: double-tap Left or Right and the rod whips all the way round that way. The
+    // foot comes down from behind, so it reaches a ball sitting behind the man, and it
+    // always hits harder than a normal swing.
+    DOUBLE_TAP_MS: 280,  // two taps of the same arrow this close together start a spin
+    SPIN_SPEED: 16,      // quarter turns / s (a full turn takes a quarter of a second)
+    SPIN_POWER: 1800,    // shot speed of a spin hit
     WIN_SCORE: 5,        // default points to win; rooms can pick WIN_MIN..WIN_MAX
     WIN_MIN: 3,
     WIN_MAX: 10,
@@ -36,7 +42,7 @@
     KICK_ANGLE: 420,     // sideways speed added when the ball is struck off-center
     KICK_BACK: 30,       // how far behind / in front of the rod a swing can reach
     KICK_FRONT: 36,
-    MAX_SPEED: 1500,
+    MAX_SPEED: 1900,     // above SPIN_POWER, so spin shots keep their extra pace
     FRICTION: 0.32,
     ROLL_DECEL: 22,
     SLOPE: 110,          // table "dish" that rolls a slow ball back toward the nearest rod

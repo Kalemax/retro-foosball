@@ -6,8 +6,8 @@
 //   '2v2'  2-4 players pick a team and a role; empty spots are played by bots
 //   'bot'  offline match against the computer
 //
-// To the client:   created, lobby, start, s (state), over, rematch, toast, oppLeft, error
-// From the client: off, rot, rematch, slot, begin, leave
+// To the client:   created, lobby, start, s (state), paused, over, rematch, toast, oppLeft, error
+// From the client: off, rot, spin, pause, rematch, slot, begin, leave
 (function () {
   'use strict';
   const Game = window.FoosGame;
@@ -73,7 +73,7 @@
         code, mode, win: clampWin(win),
         players: [{ id: 0, local: true, ready: true, conn: null, slot: null, side: 0, rods: ALL_RODS, role: null }],
         nextId: 1,
-        game: null, overSent: false, votes: new Set(), bots: [], botLevel: 'normal',
+        game: null, paused: false, overSent: false, votes: new Set(), bots: [], botLevel: 'normal',
       };
     }
 
@@ -144,6 +144,7 @@
 
     function startMatch() {
       room.game = new Game(room.win);
+      room.paused = false;
       room.overSent = false;
       room.votes.clear();
       room.bots = [];
@@ -194,6 +195,14 @@
       }, 1000 / 60);
     }
 
+    // Anyone in the match can pause it, and anyone can resume it. While it's paused the loop
+    // stops stepping, so the match is frozen for everybody; `by` is who asked.
+    function setPause(on, by) {
+      if (!room.game || room.game.phase === 'over' || room.paused === on) return;
+      room.paused = on;
+      for (const q of ready()) sendTo(q, { t: 'paused', on, by: by ? by.id : -1, mine: q === by });
+    }
+
     // Every human must vote; the computer always wants another game.
     function maybeRematch() {
       const humans = ready();
@@ -217,10 +226,9 @@
           g.setOffsets(p.side, m.v, p.rods);
           if (m.a) g.setAngles(p.side, m.a, p.rods);
           break;
-        case 'pause': // only when it's you against the computer
-          if (p.local && room.mode === 'bot') room.paused = !!m.on;
-          break;
+        case 'pause': setPause(!!m.on, p); break;
         case 'rot': if (g && p.rods.includes(Number(m.i))) g.setRot(p.side, m.i, m.tgt); break;
+        case 'spin': if (g && !room.paused && p.rods.includes(Number(m.i))) g.spin(p.side, m.i, m.d, m.to); break;
         case 'rematch':
           if (!g || g.phase !== 'over') return;
           room.votes.add(p.id);
@@ -254,7 +262,8 @@
       if (!p.ready) { if (room.mode === '2v2') sendLobby(); return; }
       if (room.mode === '1v1') { endWith({ t: 'oppLeft' }); return; }
       if (!room.game) { sendLobby(); return; }
-      // 2v2 mid-match: a bot takes over that player's rods
+      // 2v2 mid-match: a bot takes over that player's rods (and a paused match carries on)
+      setPause(false, null);
       room.bots.push(new Bot(p.side, TEAM_BOT_LEVEL, p.rods));
       sendAll({ t: 'toast', msg: `P${p.id + 1} LEFT - A BOT TOOK OVER` });
       if (room.game.phase === 'over') maybeRematch();
