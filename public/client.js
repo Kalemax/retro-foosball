@@ -3,12 +3,12 @@
   const F = window.FOOS;
 
   // Controls for 1v1 and vs-computer matches:
-  //   'hands'  - two rods at once: A/D tilt, W/S slide, Q swap (left hand);
-  //              J/L tilt, I/K slide, O swap (right hand)
-  //   'single' - one rod at a time: arrows swing/slide, A/D or 1-4 pick the rod,
-  //              double-tap Left/Right for a 360 spin
+  //   'hands'  - two rods at once: A/D kick, W/S slide, Q swap (left hand);
+  //              J/L kick, I/K slide, O swap (right hand)
+  //   'single' - one rod at a time: Left/Right kick, Up/Down slide, A/D or 1-4 pick the rod
+  // In both, pressing a kick key twice quickly is a 360 spin: a harder kick that way.
   // 2v2 always uses 'single', limited to your role's two rods.
-  const ONE_V_ONE_CONTROLS = 'single'; // saahil branch: arrow keys, A/D or 1-4 pick the rod
+  const ONE_V_ONE_CONTROLS = 'single'; // A/D or 1-4 pick the rod, Left/Right kick, Up/Down slide
 
   // ---- layout (internal pixel resolution, scaled up with nearest-neighbour) ----
   const CW = 640, CH = 416;
@@ -42,11 +42,15 @@
   const disp = { bx: F.W / 2, by: F.H / 2, off: new Array(8).fill(0), ang: new Array(8).fill(0) };
   // Your side's rods in [goalie, defense, midfield, attack] order. left/right are the two
   // held rods in the 'hands' scheme; active is the one rod in the 'single' scheme.
-  // spin[k] is rod k's 360 while it plays: { dir, left (quarter turns to go), vis (angle shown) }.
-  const own = { off: [0, 0, 0, 0], tgt: [0, 0, 0, 0], ang: [0, 0, 0, 0], spin: [null, null, null, null], left: 1, right: 2, active: 2 };
+  // flick/flickDir/kcool mirror the host's kick animation and cooldown for instant feedback;
+  // spin (quarter turns still to go), spinDir and scool do the same for 360 spins.
+  const own = {
+    off: [0, 0, 0, 0], ang: [0, 0, 0, 0], flick: [0, 0, 0, 0], flickDir: [0, 0, 0, 0], kcool: [0, 0, 0, 0],
+    spin: [0, 0, 0, 0], spinDir: [0, 0, 0, 0], scool: [0, 0, 0, 0], left: 1, right: 2, active: 2,
+  };
   const held = new Set();
-  const spent = new Set();  // arrow keys whose press started a spin: no swing until released
-  const tap = { code: '', t: 0, k: -1, ang: 0 }; // latest Left/Right tap, for double-tap spins
+  const tap = { code: '', k: -1, t: 0 }; // latest kick-key press, to spot a double-tap
+  let paused = false;                    // the match is frozen (anyone in it can pause and resume)
   const slideHeld = [0, 0]; // seconds each hand has been sliding (for ease-in)
   let mode = '1v1';           // '1v1' | '2v2' | 'bot'
   let myRods = [0, 1, 2, 3];  // rods you control (2v2: your role's two)
@@ -60,9 +64,6 @@
     if (saved >= F.WIN_MIN && saved <= F.WIN_MAX) pickPts = saved;
   } catch { /* storage unavailable */ }
   let lastSentOff = '', lastSendT = 0;
-  // Swinging works two ways at once: hold Left/Right, or hold left click and drag sideways.
-  let drag = null;      // active mouse swing { id, x }
-  let paused = false;   // the match is frozen (anyone in it can pause and resume)
   let particles = [];
   let shake = 0;
   let flashMsg = null; // { text, t }
@@ -208,16 +209,16 @@
     rematchInfo = null;
     clearTimeout(overTimer);
     own.off = [0, 0, 0, 0];
-    own.tgt = [0, 0, 0, 0];
-    own.ang = [0, 0, 0, 0];
-    own.spin = [null, null, null, null];
+    own.flick = [0, 0, 0, 0];
+    own.kcool = [0, 0, 0, 0];
+    own.spin = [0, 0, 0, 0];
+    own.scool = [0, 0, 0, 0];
     tap.code = '';
-    spent.clear();
+    paused = false;
+    own.ang = [0, 0, 0, 0];
     own.left = 1;
     own.right = 2;
     own.active = myRods.includes(2) ? 2 : myRods[myRods.length - 1];
-    paused = false;
-    drag = null;
     lastSentOff = '';
     disp.off.fill(0);
     disp.ang.fill(0);
@@ -264,8 +265,8 @@
   function show(name) {
     screen = name;
     for (const id of ['menu', 'lobby', 'lobby2', 'over', 'notice', 'pause']) $(id).classList.toggle('hidden', id !== name);
-    $('banner').classList.toggle('hidden', !(name === 'menu' || name === 'lobby' || name === 'lobby2' || name === 'notice'));
     $('btnPause').classList.toggle('hidden', name !== 'game');
+    $('banner').classList.toggle('hidden', !(name === 'menu' || name === 'lobby' || name === 'lobby2' || name === 'notice'));
     if (name === 'menu') { mySide = 0; snap = null; lobbyMsg = null; setFooter(ONE_V_ONE_CONTROLS); buildBg(); }
   }
 
@@ -335,15 +336,14 @@
   }
 
   const FOOTERS = {
-    hands: 'LEFT: <b>A</b>/<b>D</b> TILT · <b>W</b>/<b>S</b> SLIDE · <b>Q</b> SWAP &nbsp;|&nbsp; RIGHT: <b>J</b>/<b>L</b> TILT · <b>I</b>/<b>K</b> SLIDE · <b>O</b> SWAP &nbsp;|&nbsp; <b>M</b> MUTE',
-    single: '{SWING} · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> OR <b>1</b>-<b>4</b> PICK ROD &nbsp;|&nbsp; <b>P</b>/<b>ESC</b> PAUSE · <b>M</b> MUTE',
+    hands: 'LEFT: <b>A</b>/<b>D</b> KICK · <b>W</b>/<b>S</b> SLIDE · <b>Q</b> SWAP &nbsp;|&nbsp; RIGHT: <b>J</b>/<b>L</b> KICK · <b>I</b>/<b>K</b> SLIDE · <b>O</b> SWAP &nbsp;|&nbsp; TAP A KICK KEY TWICE: 360 SPIN &nbsp;|&nbsp; <b>P</b>/<b>ESC</b> PAUSE · <b>M</b> MUTE',
+    single: '<b>LEFT</b>/<b>RIGHT</b> KICK · TAP TWICE FOR A 360 SPIN (HARDER KICK) · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> OR <b>1</b>-<b>4</b> PICK ROD &nbsp;|&nbsp; <b>P</b>/<b>ESC</b> PAUSE · <b>M</b> MUTE',
   };
-  const SWING_HINT = 'HOLD <b>LEFT</b>/<b>RIGHT</b> OR CLICK + DRAG TO SWING · DOUBLE-TAP <b>LEFT</b>/<b>RIGHT</b> FOR A 360 SPIN';
   function setFooter(s) {
     const el = $('footer');
     if (el.dataset.scheme === s) return;
     el.dataset.scheme = s;
-    el.innerHTML = FOOTERS[s].replace('{SWING}', SWING_HINT);
+    el.innerHTML = FOOTERS[s];
     fit();
   }
 
@@ -393,6 +393,7 @@
   }
   $('ptsDown').onclick = () => { setPickPts(pickPts - 1); SFX.swap(); };
   $('ptsUp').onclick = () => { setPickPts(pickPts + 1); SFX.swap(); };
+  setPickPts(pickPts);
 
   // Pausing freezes the match for everyone in it; whoever is in the match can resume.
   // The host does the freezing and answers with 'paused', which is what flips the screen.
@@ -401,23 +402,16 @@
   function onPaused(m) {
     if (screen !== 'game' && screen !== 'pause') return;
     paused = !!m.on;
-    dropInput();
+    held.clear();
+    tap.code = '';
     if (!paused) { show('game'); return; }
     $('pauseBy').textContent = m.mine ? 'YOU PAUSED THE MATCH'
       : mode === '2v2' ? `P${m.by + 1} PAUSED THE MATCH` : 'YOUR OPPONENT PAUSED THE MATCH';
     show('pause');
   }
-  function dropInput() {
-    held.clear();
-    spent.clear();
-    tap.code = '';
-    drag = null;
-    stageEl.classList.remove('swinging');
-  }
   $('btnPause').onclick = (e) => { e.currentTarget.blur(); audio(); setPaused(true); };
   $('btnResume').onclick = () => setPaused(false);
   $('btnPauseMenu').onclick = () => { paused = false; goMenu(); };
-  setPickPts(pickPts);
   document.querySelectorAll('#lobby2 .slot').forEach((btn) => {
     btn.onclick = () => { if (btn.classList.contains('open')) { send({ t: 'slot', i: Number(btn.dataset.i) }); SFX.swap(); } };
   });
@@ -476,49 +470,25 @@
     if (e.repeat || !snap || snap.ph === 'over') return;
     if (scheme === 'single') {
       switch (e.code) {
+        case 'ArrowLeft': tapKick(e.code, own.active, -1); break;
+        case 'ArrowRight': tapKick(e.code, own.active, 1); break;
         case 'KeyA': moveSelection(-1); break;
         case 'KeyD': moveSelection(1); break;
-        case 'ArrowLeft': tapSwing(e.code, -1); break;
-        case 'ArrowRight': tapSwing(e.code, 1); break;
         default: if (e.code in ROD_KEYS) selectRod(ROD_KEYS[e.code]);
       }
       return;
     }
     switch (e.code) {
-      case 'KeyA': rotate(own.left, -1); break;
-      case 'KeyD': rotate(own.left, 1); break;
+      case 'KeyA': tapKick(e.code, own.left, -1); break;
+      case 'KeyD': tapKick(e.code, own.left, 1); break;
       case 'KeyQ': own.left = own.left === 0 ? 1 : 0; SFX.swap(); break;
-      case 'KeyJ': rotate(own.right, -1); break;
-      case 'KeyL': rotate(own.right, 1); break;
+      case 'KeyJ': tapKick(e.code, own.right, -1); break;
+      case 'KeyL': tapKick(e.code, own.right, 1); break;
       case 'KeyO': own.right = own.right === 2 ? 3 : 2; SFX.swap(); break;
     }
   });
-  addEventListener('keyup', (e) => { held.delete(e.code); spent.delete(e.code); });
-  addEventListener('blur', () => { held.clear(); spent.clear(); });
-
-  // Mouse swing: hold left click and drag; the sideways part of the drag turns the selected rod.
-  const stageEl = $('stage');
-  stageEl.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || screen !== 'game' || scheme !== 'single' || !snap || snap.ph === 'over') return;
-    if (e.target.closest && e.target.closest('button')) return; // the pause button, not a swing
-    audio();
-    drag = { id: e.pointerId, x: e.clientX };
-    try { stageEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-    stageEl.classList.add('swinging');
-    e.preventDefault();
-  });
-  stageEl.addEventListener('pointermove', (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const dx = e.clientX - drag.x;
-    drag.x = e.clientX;
-    if (!dx || screen !== 'game') return;
-    const k = own.active;
-    if (own.spin[k]) return;
-    own.ang[k] = clamp(own.ang[k] + dx / F.MOUSE_PX_PER_QUARTER, -1, 1);
-  });
-  const endDrag = (e) => { if (drag && e.pointerId === drag.id) { drag = null; stageEl.classList.remove('swinging'); } };
-  stageEl.addEventListener('pointerup', endDrag);
-  stageEl.addEventListener('pointercancel', endDrag);
+  addEventListener('keyup', (e) => held.delete(e.code));
+  addEventListener('blur', () => held.clear());
 
   // 'single' scheme: A/D step the selected rod left/right among the rods you control,
   // and 1-4 pick one directly.
@@ -535,43 +505,40 @@
     SFX.swap();
   }
 
-  // Each press of Left/Right starts a normal swing (see update). A second press of the same
-  // arrow within DOUBLE_TAP_MS turns it into a 360 spin that way instead.
-  function tapSwing(code, dir) {
-    const k = own.active;
-    const now = performance.now();
-    if (own.spin[k]) { tap.code = ''; spent.add(code); return; }
-    if (tap.code === code && tap.k === k && now - tap.t <= F.DOUBLE_TAP_MS) {
-      tap.code = '';
-      spent.add(code);
-      startSpin(k, dir, tap.ang);
-      return;
-    }
-    Object.assign(tap, { code, t: now, k, ang: own.ang[k] });
-  }
-
-  // Whip rod k all the way round and land on `end`, the angle it had before the first tap,
-  // so the two taps together make exactly one full turn. The host runs the same spin
-  // (Game.spin) and that one is what hits the ball; this copy is what you see.
-  function startSpin(k, dir, end) {
-    let turn = ((((end - own.ang[k]) * dir) % 4) + 4) % 4;
-    if (turn < 2) turn += 4;
-    own.spin[k] = { dir, left: turn, vis: own.ang[k] };
-    own.ang[k] = end;
-    send({ t: 'spin', i: k, d: dir, to: end });
-    SFX.spin();
-  }
-
   // Left on your screen always means "toward your own goal" (-1), right means "toward theirs" (+1).
-  // Each tap turns the rod one notch (90 degrees): back <-> upright <-> forward. Tapping the
-  // way it's already tilted does nothing. Snapping back to upright from a tilt shoots.
-  function rotate(k, d) {
-    const prev = own.tgt[k];
-    const nt = clamp(prev + d, -1, 1);
-    if (nt === prev) return;
-    own.tgt[k] = nt;
-    send({ t: 'rot', i: k, tgt: nt });
+  // A press kicks that way: the feet flick out and straight back to upright, hitting the ball
+  // if it's within a man's reach. The rod never stays turned.
+  function kick(k, d) {
+    if (own.kcool[k] > 0) return;
+    own.kcool[k] = F.KICK_COOLDOWN;
+    own.flick[k] = F.FLICK_TIME;
+    own.flickDir[k] = d;
+    send({ t: 'kick', i: k, d });
     SFX.tilt();
+  }
+
+  // Pressing the same kick key twice within DOUBLE_TAP_MS is a 360 spin that way: the first
+  // press kicks as usual, the second whips the rod all the way round for a harder kick.
+  function tapKick(code, k, d) {
+    const now = performance.now();
+    const twice = tap.code === code && tap.k === k && now - tap.t <= F.DOUBLE_TAP_MS;
+    if (twice && spin(k, d)) { tap.code = ''; return; }
+    kick(k, d);
+    Object.assign(tap, { code, k, t: now });
+  }
+
+  // Mirrors Game.spin so your own rod turns the moment you press; the host's copy is the
+  // one that hits the ball. Returns false if the rod is still busy with its last spin.
+  function spin(k, d) {
+    if (own.spin[k] > 0 || own.scool[k] > 0) return false;
+    const turn = 4 - own.ang[k] * d; // carry on from wherever the first press's flick is
+    own.spin[k] = turn;
+    own.spinDir[k] = d;
+    own.flick[k] = 0;
+    own.kcool[k] = own.scool[k] = turn / F.SPIN_SPEED + F.SPIN_COOLDOWN;
+    send({ t: 'spin', i: k, d });
+    SFX.spin();
+    return true;
   }
 
   // =====================================================================
@@ -591,44 +558,35 @@
           const t = F.RODS[F.OWN[mySide][k]].travel;
           own.off[k] = clamp(own.off[k] + d * wsign * speed * dt, -t, t);
         };
-        if (scheme === 'single') {
-          slide(0, own.active, 'ArrowUp', 'ArrowDown');
-          const swing = (code) => (held.has(code) && !spent.has(code) ? 1 : 0);
-          const d = swing('ArrowRight') - swing('ArrowLeft');
-          const k = own.active;
-          if (d && !own.spin[k]) own.ang[k] = clamp(own.ang[k] + d * F.SWING_KEY_SPEED * dt, -1, 1);
-        } else {
+        if (scheme === 'single') slide(0, own.active, 'ArrowUp', 'ArrowDown');
+        else {
           slide(0, own.left, 'KeyW', 'KeyS');
           slide(1, own.right, 'KeyI', 'KeyK');
         }
-        const key = own.off.map((v) => v.toFixed(1)).join(',') + '|' + own.ang.map((v) => v.toFixed(3)).join(',');
-        if (key !== lastSentOff && now - lastSendT > 12) {
+        const key = own.off.map((v) => v.toFixed(1)).join(',');
+        if (key !== lastSentOff && now - lastSendT > 15) {
           lastSentOff = key;
           lastSendT = now;
-          send({ t: 'off', v: own.off.map((v) => Math.round(v * 10) / 10), a: own.ang.map((v) => Math.round(v * 1000) / 1000) });
+          send({ t: 'off', v: own.off.map((v) => Math.round(v * 10) / 10) });
         }
       }
-      if (!paused) {
-        for (let k = 0; k < 4; k++) { // play out your own spins
-          const sp = own.spin[k];
-          if (!sp) continue;
-          const st = Math.min(sp.left, F.SPIN_SPEED * dt);
-          sp.vis += sp.dir * st;
-          sp.left -= st;
-          if (sp.left <= 1e-6) own.spin[k] = null;
-        }
-      }
-      if (scheme === 'hands') { // two-hand scheme still turns in notches toward a target
-        const st = F.ROT_SPEED * dt;
-        for (let k = 0; k < 4; k++) {
-          const d = own.tgt[k] - own.ang[k];
-          own.ang[k] = Math.abs(d) <= st ? own.tgt[k] : own.ang[k] + Math.sign(d) * st;
-        }
+      for (let k = 0; k < 4 && !paused; k++) { // your own rods' kick flicks and spins
+        if (own.kcool[k] > 0) own.kcool[k] -= dt;
+        if (own.scool[k] > 0) own.scool[k] -= dt;
+        if (own.spin[k] > 0) { // one full turn, ending upright
+          const st = Math.min(own.spin[k], F.SPIN_SPEED * dt);
+          own.spin[k] -= st;
+          if (own.spin[k] > 1e-6) own.ang[k] += own.spinDir[k] * st;
+          else { own.spin[k] = 0; own.ang[k] = 0; }
+        } else if (own.flick[k] > 0) { // feet out and straight back
+          own.flick[k] = Math.max(0, own.flick[k] - dt);
+          own.ang[k] = own.flickDir[k] * F.FLICK_ANGLE * Math.sin(Math.PI * (1 - own.flick[k] / F.FLICK_TIME));
+        } else own.ang[k] = 0;
       }
       const a = Math.min(1, dt * 25);
       for (let ri = 0; ri < 8; ri++) {
         disp.off[ri] += (snap.o[ri] - disp.off[ri]) * a;
-        // a spin lands on an equivalent angle a full turn away: always ease the short way round
+        // a spin ends on upright a full turn round from where it began: ease the short way
         let da = snap.a[ri] - disp.ang[ri];
         da -= 4 * Math.round(da / 4);
         disp.ang[ri] = snap.a[ri] - da * (1 - Math.min(1, dt * 40));
@@ -913,8 +871,7 @@
     const def = F.RODS[ri];
     const k = F.OWN[mySide].indexOf(ri);
     if (isLive() && def.owner === mySide && myRods.includes(k)) {
-      const ang = own.spin[k] ? own.spin[k].vis : own.ang[k];
-      return { off: own.off[k], ang, active: screen === 'game' && activeRods().includes(k), mine: true };
+      return { off: own.off[k], ang: own.ang[k], active: screen === 'game' && activeRods().includes(k), mine: true };
     }
     return { off: disp.off[ri], ang: disp.ang[ri], active: false, mine: def.owner === mySide };
   }

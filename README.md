@@ -18,20 +18,19 @@ are played by Normal bots. There's also a NEUTRAL spot that isn't on either team
 to free up your spot (handy when teammates want to swap roles and the other team is full).
 The match can't start while anyone is standing in the neutral spot.
 If someone drops out mid-game, a bot takes over their rods.
-In 2v2 everyone controls one rod at a time: Left/Right swing, Up/Down slide, and A/D or the
+In 2v2 everyone controls one rod at a time: Left/Right kick, Up/Down slide, and A/D or the
 number keys switch between your two rods (1/2 for Defense, 3/4 for Offense).
 
 **Play it:** https://retro-foosball.vercel.app
 
 ## Controls
 
-One rod at a time (it starts on your midfield). You can swing with the arrows or the mouse,
-whichever you like, at any time.
+One rod at a time (it starts on your midfield).
 
-| Action | Keys / mouse |
+| Action | Keys |
 |---|---|
-| Swing the rod back / forward | hold `←` / `→`, or hold left click and drag the mouse left / right |
-| 360 spin, backward / forward | double-tap `←` / `→` |
+| Kick left / right | `←` / `→` |
+| 360 spin: a harder kick left / right | tap `←` / `→` twice quickly |
 | Slide rod up / down | `↑` / `↓` |
 | Move to the rod on your left / right | `A` / `D` |
 | Jump straight to a rod | `1` goalie, `2` defense, `3` midfield, `4` attack |
@@ -45,24 +44,20 @@ pause screen says who paused.
 
 `M` mutes the sound.
 
-**Swinging:** the rod turns smoothly anywhere between all the way back (feet toward your goal)
-and all the way forward; it stays wherever you leave it. Holding an arrow swings quickly; with
-the mouse, the faster you drag, the faster it swings.
+**Kicking:** each press kicks that way. The men's feet flick out and go straight back to
+upright (they never stay turned), and a ball within a man's reach is hit left or right.
+Right (`→`) shoots toward the other goal; left knocks the ball back toward your
+own end. Time it as the ball reaches your man. A kick also catches a ball that rolls in during
+the next tenth of a second. Each rod can kick again after 0.2 s. Outside of a spin your men are
+always upright, so they always block.
 
-**Shooting:** swing the foot through the ball. A hit counts when the foot is down at ball height,
-moving, and passes within a few pixels of the ball. Faster swings hit harder, and the ball goes
-the way the foot is moving (so a back-swing knocks it backward). Very slow swings lift over the
-ball without touching it. While the men are tilted far back or forward the ball rolls under them,
-so they don't block.
-
-**360 spin:** tap `→` twice quickly (within about a quarter of a second) and the rod whips
-all the way round forward, ending where it started; `←` twice spins it backward. Because the
-foot goes over the top and comes down from behind, a forward spin reaches a ball sitting
-*behind* your man and drives it forward, which a normal swing can't do (swinging back at it
-just knocks it toward your own goal). A spin also hits about 25% harder than the hardest normal
-swing. If the first tap already kicked a ball that was in front of you, the spin counts as that
-kick's follow-through and brings the shot up to spin power. While it spins the men aren't
-blocking, so don't spin when you need to defend.
+**360 spin:** press the same kick key twice within about a quarter of a second. The first press
+kicks as usual; the second whips the rod all the way round that way and kicks about 30% harder
+than a normal kick (right twice = a power shot at their goal, left twice = a hard clearance
+back). If the first press already sent the ball on its way, the spin tops that shot up to spin
+power, as long as the ball hasn't touched anything yet. The price: the spin takes a quarter of
+a second, the men don't block while they're turned over, and that rod can't kick again until
+0.2 s after the spin ends.
 
 **Sliding** eases in: a quick tap nudges the rod, and holding the key speeds it up.
 

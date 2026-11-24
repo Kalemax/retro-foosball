@@ -17,12 +17,12 @@ class Game {
     this.winScore = clamp(w, C.WIN_MIN, C.WIN_MAX);
     this.score = [0, 0];
     this.events = [];
-    this.rods = C.RODS.map(() => ({ off: 0, prevOff: 0, vy: 0, ang: 0, tgt: 0, rotSpeed: C.ROT_SPEED, angVel: 0, cool: 0, spin: 0, spinDir: 0, spinEnd: 0, spinHit: false }));
+    this.rods = C.RODS.map(() => ({ off: 0, prevOff: 0, vy: 0, ang: 0, kick: null, kickCool: 0, flick: 0, flickDir: 0, spin: 0, spinDir: 0, spinCool: 0 }));
     this.ball = { x: W / 2, y: H / 2, vx: 0, vy: 0 };
     this.winner = -1;
     this.still = 0;
     this.clock = 0;         // seconds of simulation so far
-    this.lastKick = null;   // the latest normal kick, until the ball touches anything else
+    this.lastKick = null;   // the latest normal kick that landed, until the ball touches anything else
     this.nextServe = Math.random() < 0.5 ? 0 : 1;
     this.phase = 'countdown';
     this.timer = 3;
@@ -43,56 +43,50 @@ class Game {
     });
   }
 
-  // Turn rod k toward angle tgt (-1 back .. 0 upright .. 1 forward) at `speed`
-  // quarter turns per second. Used by bots. Hits come from the swing itself (see swingHit).
-  setRot(side, k, tgt, speed) {
+  // An instant kick on rod k: dir +1 = toward the opponent's goal, -1 = back toward your own.
+  // The feet flick out and straight back to upright; a ball within a man's reach during the
+  // short KICK_WINDOW gets hit that way. The men never stay turned.
+  kick(side, k, dir) {
     k = Number(k);
-    if (!(k >= 0 && k < 4)) return;
+    dir = Math.sign(Number(dir));
+    if (!(k >= 0 && k < 4) || !dir) return;
     const rod = this.rods[C.OWN[side][k]];
-    rod.tgt = clamp(Number(tgt) || 0, -1, 1);
-    rod.rotSpeed = clamp(Number(speed) || C.ROT_SPEED, 0.5, C.FOLLOW_SPEED);
+    if (rod.kickCool > 0) return;
+    rod.kick = { dir, t: C.KICK_WINDOW, done: false };
+    rod.kickCool = C.KICK_COOLDOWN;
+    rod.flick = C.FLICK_TIME;
+    rod.flickDir = dir;
   }
 
-  // Players send their rods' angles continuously; only the rods listed in `rods` apply.
-  // The host follows them quickly but smoothly, so network bursts don't look like swings.
-  setAngles(side, arr, rods = [0, 1, 2, 3]) {
-    if (!Array.isArray(arr) || arr.length !== 4) return;
-    C.OWN[side].forEach((ri, k) => {
-      if (!rods.includes(k)) return;
-      const v = Number(arr[k]);
-      if (!Number.isFinite(v)) return;
-      this.rods[ri].tgt = clamp(v, -1, 1);
-      this.rods[ri].rotSpeed = C.FOLLOW_SPEED;
-    });
-  }
-
-  // 360 spin: whip rod k all the way round, forward (dir > 0) or backward, and come to rest
-  // at angle `end`. A double-tap's first tap has already turned the rod a little, so `end` is
-  // where the rod stood before that tap and the two taps together make exactly one turn.
-  // While it spins the rod ignores setAngles/setRot.
-  spin(side, k, dir, end) {
+  // 360 spin on rod k (a double-tap of the kick key): the rod whips all the way round, dir
+  // +1 = forward / -1 = backward, and kicks that way at SPIN_POWER instead of KICK_POWER.
+  // It can connect whenever the feet are down: as the spin starts, or as they come back
+  // round at the end. In between the men are off the table, so the ball rolls under them.
+  // The first tap has just kicked, so a spin skips that kick's cooldown; afterwards the rod
+  // can't kick again until the spin is over and SPIN_COOLDOWN has passed.
+  spin(side, k, dir) {
     k = Number(k);
-    if (!Number.isInteger(k) || k < 0 || k > 3) return;
+    dir = Math.sign(Number(dir));
+    if (!Number.isInteger(k) || k < 0 || k > 3 || !dir) return;
     const rod = this.rods[C.OWN[side][k]];
-    if (rod.spin > 0) return;
-    const e = Number(end);
-    rod.spinDir = Number(dir) < 0 ? -1 : 1;
-    rod.spinEnd = clamp(Number.isFinite(e) ? e : rod.tgt, -1, 1);
-    let turn = fold((rod.spinEnd - rod.ang) * rod.spinDir);
-    if (turn < 0) turn += 4;   // how far round to `end`, going the spin's way...
-    if (turn < 2) turn += 4;   // ...and never less than half a turn
+    if (rod.spin > 0 || rod.spinCool > 0) return;
+    const turn = 4 - rod.ang * dir;             // carry on from wherever the first tap's flick is
+    const time = turn / C.SPIN_SPEED;
     rod.spin = turn;
-    rod.tgt = rod.spinEnd;
+    rod.spinDir = dir;
+    rod.flick = 0;
+    rod.kick = { dir, t: time + 0.02, done: false, power: C.SPIN_POWER, spin: true };
+    rod.kickCool = rod.spinCool = time + C.SPIN_COOLDOWN;
 
     // If the first tap already kicked the ball away, the spin is that kick's follow-through:
-    // the shot is brought up to spin power, so a double-tap hits just as hard whichever
-    // side of the man the ball was on.
+    // the shot is brought up to spin power (as long as the ball has touched nothing since).
     const lk = this.lastKick;
     this.lastKick = null;
-    if (this.phase === 'play' && lk && lk.rod === rod && lk.dir === rod.spinDir
+    if (this.phase === 'play' && lk && lk.rod === rod && lk.dir === dir
       && this.clock - lk.t <= C.DOUBLE_TAP_MS / 1000 + 0.05) {
       const b = this.ball;
       b.vx = Math.sign(b.vx) * C.SPIN_POWER * (0.95 + Math.random() * 0.1);
+      rod.kick.done = true;
       this.events.push({ k: 'kick', x: Math.round(b.x), y: Math.round(b.y), s: 1 });
     }
   }
@@ -121,7 +115,7 @@ class Game {
     this.phase = 'goal';
     this.timer = 2;
     if (this.score[side] >= this.winScore) this.winner = side;
-    for (const r of this.rods) r.cool = 0;
+    for (const r of this.rods) r.kick = null;
   }
 
   // ---- simulation -------------------------------------------------------------
@@ -180,22 +174,23 @@ class Game {
     }
   }
 
+  // Animates kick flicks (the feet swing out and back, so the angle is only ever briefly off
+  // zero) and spins (one full turn, ending upright).
   rotStep(dt) {
     for (const rod of this.rods) {
-      rod.spinHit = rod.spin > 0;
-      if (rod.spinHit) {
+      if (rod.kickCool > 0) rod.kickCool -= dt;
+      if (rod.spinCool > 0) rod.spinCool -= dt;
+      if (rod.spin > 0) {
         const st = Math.min(rod.spin, C.SPIN_SPEED * dt);
         rod.spin -= st;
-        rod.angVel = (rod.spinDir * st) / dt;
         if (rod.spin > 1e-6) rod.ang += rod.spinDir * st;
-        else { rod.spin = 0; rod.ang = rod.spinEnd; }
-        continue;
+        else { rod.spin = 0; rod.ang = 0; }
+      } else if (rod.flick > 0) {
+        rod.flick = Math.max(0, rod.flick - dt);
+        rod.ang = rod.flickDir * C.FLICK_ANGLE * Math.sin(Math.PI * (1 - rod.flick / C.FLICK_TIME));
+      } else {
+        rod.ang = 0;
       }
-      const st = rod.rotSpeed * dt;
-      const d = rod.tgt - rod.ang;
-      const prev = rod.ang;
-      rod.ang = Math.abs(d) <= st ? rod.tgt : rod.ang + Math.sign(d) * st;
-      rod.angVel = (rod.ang - prev) / dt; // quarter turns / s, + = swinging forward
     }
   }
 
@@ -223,9 +218,13 @@ class Game {
     for (let i = 0; i < 8; i++) {
       const rod = this.rods[i];
       const def = C.RODS[i];
-      if (rod.cool > 0) rod.cool -= dt;
-      else this.swingHit(i);
-      if (Math.abs(fold(rod.ang)) < C.BLOCK_ANGLE && Math.abs(b.x - def.x) < C.MAN_HX + R + 2) {
+      const down = Math.abs(fold(rod.ang)) < C.BLOCK_ANGLE; // feet on the table (not mid-spin)
+      if (rod.kick) {
+        rod.kick.t -= dt;
+        if (rod.kick.t <= 0) rod.kick = null;
+        else if (!rod.kick.done && down) this.tryKick(i);
+      }
+      if (down && Math.abs(b.x - def.x) < C.MAN_HX + R + 2) {
         for (const m of def.men) this.collideMan(def.x, H / 2 + m + rod.off, rod);
       }
     }
@@ -236,37 +235,28 @@ class Game {
     if (s2 > C.MAX_SPEED) { b.vx *= C.MAX_SPEED / s2; b.vy *= C.MAX_SPEED / s2; }
   }
 
-  // A swinging foot hits the ball when it's down at ball height, moving fast enough,
-  // and passing within HIT_REACH of the ball. Faster swings hit harder, and a 360 spin
-  // hits hardest of all.
-  swingHit(i) {
+  tryKick(i) {
     const rod = this.rods[i];
-    const w = rod.angVel;
-    const ang = fold(rod.ang);
-    if (Math.abs(w) < C.SWING_MIN || Math.abs(ang) > C.FOOT_LOW) return;
     const def = C.RODS[i];
+    const kd = rod.kick.dir;
     const fwd = def.owner === 0 ? 1 : -1;
-    const dir = Math.sign(w);                       // +1 swinging forward, -1 back
+    const wdir = kd * fwd; // world x-direction of the strike
     const b = this.ball;
-    const along = (b.x - def.x) * fwd;              // ball position in front of the rod
-    const footX = Math.sin((ang * Math.PI) / 2) * C.LEG;
-    const gap = (along - footX) * dir;              // + means the ball is ahead of the foot
-    if (gap < -C.HIT_BEHIND || gap > C.HIT_REACH) return;
     for (const m of def.men) {
       const my = H / 2 + m + rod.off;
-      if (Math.abs(b.y - my) >= C.MAN_HY + R + 3) continue;
-      const footSpeed = Math.abs(w) * (Math.PI / 2) * C.LEG * Math.cos((ang * Math.PI) / 2);
-      const swing = Math.min(C.SWING_POWER_MAX, C.SWING_POWER_BASE + footSpeed * C.SWING_POWER_MULT);
-      const pw = (rod.spinHit ? C.SPIN_POWER : swing) * (0.95 + Math.random() * 0.1);
-      const offc = (b.y - my) / (C.MAN_HY + R);
-      b.vx = dir * fwd * pw;
-      b.vy = offc * C.KICK_ANGLE + rod.vy * 0.55;
-      b.x = def.x + fwd * (footX + dir * (R + 6));  // ball leaves from just ahead of the toe
-      rod.cool = 0.18;
-      this.still = 0;
-      this.lastKick = rod.spinHit ? null : { rod, dir, t: this.clock };
-      this.events.push({ k: 'kick', x: Math.round(b.x), y: Math.round(b.y), s: rod.spinHit ? 1 : 0 });
-      return;
+      const along = (b.x - def.x) * wdir;
+      if (along > -C.KICK_BACK && along < C.KICK_FRONT && Math.abs(b.y - my) < C.MAN_HY + R + 3) {
+        const pw = (rod.kick.power || C.KICK_POWER) * (0.94 + Math.random() * 0.12);
+        const offc = (b.y - my) / (C.MAN_HY + R);
+        b.vx = wdir * pw;
+        b.vy = offc * C.KICK_ANGLE + rod.vy * 0.55;
+        if (along < C.MAN_HX + R) b.x = def.x + wdir * (C.MAN_HX + R + 1);
+        rod.kick.done = true;
+        this.still = 0;
+        this.lastKick = rod.kick.spin ? null : { rod, dir: kd, t: this.clock };
+        this.events.push({ k: 'kick', x: Math.round(b.x), y: Math.round(b.y), s: rod.kick.spin ? 1 : 0 });
+        return;
+      }
     }
   }
 

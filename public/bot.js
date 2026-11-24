@@ -1,5 +1,5 @@
 // Computer opponent. It plays by a player's rules: it has its hands on ONE rod at a time.
-// Only that rod slides or swings (through the same setOffsets/setRot calls a human player's
+// Only that rod slides or kicks (through the same setOffsets/kick calls a human player's
 // inputs use); the others stay exactly where it left them, and moving its hands to another
 // rod takes a moment.
 //
@@ -10,7 +10,7 @@
 //    else its nearest rod between the ball and its own goal.
 //  - That rod slides to line a man up with where the ball will cross it, or out of the way
 //    when the bot's own shot is coming through from behind.
-//  - When a slow ball sits or rolls in front of a man, it tilts back and snaps upright to shoot.
+//  - When a slow ball sits or rolls into a man's reach, it kicks it forward.
 //  - Between points it uses the pause to re-centre its goalie and defense, one after the other.
 (function (root) {
   'use strict';
@@ -18,8 +18,6 @@
   const { W, H } = C;
   const R = C.BALL_R;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-  const STRIKE_SPEED = 10;  // quarter turns / s, about a human's held-arrow swing
-  const WIND_SLOW = 2.5;    // below SWING_MIN, so it can't hit anything
 
   // switchDelay: seconds it takes to move its hands to a different rod.
   const LEVELS = {
@@ -84,7 +82,7 @@
       const playing = g.phase === 'play';
       const speed = Math.hypot(seen.vx, seen.vy);
       const ownShot = playing && seen.vx * this.fwd > 350; // ball flying toward the opponent's goal
-      for (const st of this.state) { st.cool -= dt; st.t += dt; }
+      for (const st of this.state) st.cool -= dt;
 
       this.changeRod(g, seen, playing, dt);
 
@@ -115,16 +113,13 @@
       return seen.y;
     }
 
-    // Move its hands to the rod it wants, after a beat, and never in the middle of a swing
-    // (that would leave the rod tilted and not blocking).
+    // Move its hands to the rod it wants, after a beat.
     changeRod(g, seen, playing, dt) {
       const want = this.wantRod(g, seen, playing);
       if (want === this.active) { this.switchT = -1; return; }
       if (this.switchT < 0) this.switchT = this.p.switchDelay;
       this.switchT -= dt;
-      const rod = g.rods[this.rods[this.active]];
-      const busy = this.state[this.active].mode !== 'idle' || Math.abs(rod.ang - rod.tgt) > 0.02;
-      if (this.switchT > 0 || busy) return;
+      if (this.switchT > 0) return;
       this.active = want;
       this.switchT = -1;
     }
@@ -202,39 +197,15 @@
 
     shoot(g, k, def, seen, along, speed, playing) {
       const st = this.state[k];
-      // A rod found tilted (one a player who left was holding, say) gets stood back up,
-      // slowly enough that the feet pass over the ball.
-      const tilted = g.rods[this.rods[k]].tgt !== 0;
-      if (!playing) {
-        if (st.mode !== 'idle' || tilted) { g.setRot(this.side, k, 0, WIND_SLOW); st.mode = 'idle'; }
-        return;
-      }
-      if (st.mode === 'idle' && tilted) g.setRot(this.side, k, 0, WIND_SLOW);
+      if (!playing || st.cool > 0) return;
       const aligned = def.men.some((m) => Math.abs(seen.y - (H / 2 + m + this.off[k])) < C.MAN_HY + R);
-      const approaching = -seen.vx * this.fwd > 30; // rolling back toward this rod from the front
-
-      if (st.mode === 'idle') {
-        // A forward strike reaches a little behind the rod too, so a ball resting
-        // against the back of a man is still shootable.
-        const close = along > -C.KICK_BACK + 4 && (along < 45 || (approaching && along < 110));
-        if (st.cool <= 0 && aligned && close && speed < this.p.maxShotSpeed) {
-          st.cool = 0.35;
-          if (Math.random() < this.p.shootChance) {
-            st.mode = 'wind';
-            st.t = 0;
-            // Wind up. A ball resting behind the man would get swept backward by a fast
-            // back-swing, so in that case lift the feet slowly over it.
-            g.setRot(this.side, k, -1, along > 8 ? STRIKE_SPEED : WIND_SLOW);
-          }
-        }
-      } else if (st.mode === 'wind') {
-        const inZone = along > -C.KICK_BACK + 6 && along < C.KICK_FRONT - 4;
-        const wound = g.rods[this.rods[k]].ang <= -0.55;
-        if ((inZone && wound) || st.t > 0.9) {
-          g.setRot(this.side, k, 0, STRIKE_SPEED); // swing through: strike
-          st.mode = 'idle';
-          st.cool = 0.3;
-        }
+      // Kick forward when the ball is in a man's reach (a kick also reaches a little behind
+      // the rod), or about to roll into reach within the kick's short window.
+      const rollingIn = Math.max(0, -seen.vx * this.fwd) * C.KICK_WINDOW * 0.6;
+      const inReach = along > -C.KICK_BACK + 4 && along < C.KICK_FRONT - 4 + rollingIn;
+      if (aligned && inReach && speed < this.p.maxShotSpeed) {
+        st.cool = 0.35;
+        if (Math.random() < this.p.shootChance) g.kick(this.side, k, 1);
       }
     }
   }

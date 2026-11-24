@@ -7,7 +7,7 @@
 //   'bot'  offline match against the computer
 //
 // To the client:   created, lobby, start, s (state), paused, over, rematch, toast, oppLeft, error
-// From the client: off, rot, spin, pause, rematch, slot, begin, leave
+// From the client: off, kick, spin, pause, rematch, slot, begin, leave
 (function () {
   'use strict';
   const Game = window.FoosGame;
@@ -221,14 +221,10 @@
       if (!m || typeof m.t !== 'string' || !room) return;
       const g = room.game;
       switch (m.t) {
-        case 'off':
-          if (!g) return;
-          g.setOffsets(p.side, m.v, p.rods);
-          if (m.a) g.setAngles(p.side, m.a, p.rods);
-          break;
+        case 'off': if (g) g.setOffsets(p.side, m.v, p.rods); break;
+        case 'kick': if (g && !room.paused && p.rods.includes(Number(m.i))) g.kick(p.side, m.i, m.d); break;
+        case 'spin': if (g && !room.paused && p.rods.includes(Number(m.i))) g.spin(p.side, m.i, m.d); break;
         case 'pause': setPause(!!m.on, p); break;
-        case 'rot': if (g && p.rods.includes(Number(m.i))) g.setRot(p.side, m.i, m.tgt); break;
-        case 'spin': if (g && !room.paused && p.rods.includes(Number(m.i))) g.spin(p.side, m.i, m.d, m.to); break;
         case 'rematch':
           if (!g || g.phase !== 'over') return;
           room.votes.add(p.id);
