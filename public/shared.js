@@ -20,6 +20,12 @@
     KICK_COOLDOWN: 0.2,  // minimum time between kicks on the same rod
     FLICK_TIME: 0.14,    // length of the feet-out-and-back animation
     FLICK_ANGLE: 0.42,   // how far the feet flick out (kept low so the men still block)
+    // 360 spin: press the same kick key twice quickly and the rod whips all the way round
+    // that way, kicking harder than a normal kick.
+    DOUBLE_TAP_MS: 280,  // two presses this close together make a spin
+    SPIN_SPEED: 16,      // quarter turns / s (a full turn takes a quarter of a second)
+    SPIN_POWER: 1450,    // shot speed of a spin kick (a normal kick is KICK_POWER)
+    SPIN_COOLDOWN: 0.2,  // after a spin ends, how long before that rod can kick or spin again
     WIN_SCORE: 5,        // default points to win; rooms can pick WIN_MIN..WIN_MAX
     WIN_MIN: 3,
     WIN_MAX: 10,

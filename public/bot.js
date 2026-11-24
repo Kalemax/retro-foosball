@@ -1,22 +1,29 @@
-// Computer opponent. Each tick it reads the match and drives its four rods through the
-// same setOffsets/kick calls a human player's inputs use.
+// Computer opponent. It plays by a player's rules: it has its hands on ONE rod at a time.
+// Only that rod slides or kicks (through the same setOffsets/kick calls a human player's
+// inputs use); the others stay exactly where it left them, and moving its hands to another
+// rod takes a moment.
 //
 // How it plays:
 //  - It "sees" the ball a fraction of a second late (reaction time) and aims with some error.
-//  - Every rod slides to line a man up with where the ball will cross it.
-//  - Rods the ball is about to be shot past slide out of the way (so it doesn't block itself).
+//  - It goes to the rod that matters most right now: the first of its rods an incoming ball
+//    will reach (if it can still get a man there), the rod a loose ball is rolling to, or
+//    else its nearest rod between the ball and its own goal.
+//  - That rod slides to line a man up with where the ball will cross it, or out of the way
+//    when the bot's own shot is coming through from behind.
 //  - When a slow ball sits or rolls into a man's reach, it kicks it forward.
+//  - Between points it uses the pause to re-centre its goalie and defense, one after the other.
 (function (root) {
   'use strict';
   const C = typeof module !== 'undefined' && module.exports ? require('./shared.js') : root.FOOS;
-  const { H } = C;
+  const { W, H } = C;
   const R = C.BALL_R;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
+  // switchDelay: seconds it takes to move its hands to a different rod.
   const LEVELS = {
-    easy:   { label: 'EASY',   delay: 0.30, speed: 0.45, aim: 34, shootChance: 0.45, maxShotSpeed: 260 },
-    normal: { label: 'NORMAL', delay: 0.16, speed: 0.70, aim: 16, shootChance: 0.85, maxShotSpeed: 360 },
-    hard:   { label: 'HARD',   delay: 0.07, speed: 0.95, aim: 6,  shootChance: 1.0,  maxShotSpeed: 480 },
+    easy:   { label: 'EASY',   delay: 0.30, speed: 0.45, aim: 34, shootChance: 0.45, maxShotSpeed: 260, switchDelay: 0.45 },
+    normal: { label: 'NORMAL', delay: 0.16, speed: 0.70, aim: 16, shootChance: 0.85, maxShotSpeed: 360, switchDelay: 0.28 },
+    hard:   { label: 'HARD',   delay: 0.07, speed: 0.95, aim: 6,  shootChance: 1.0,  maxShotSpeed: 480, switchDelay: 0.15 },
   };
 
   // Where y ends up after bouncing between the side walls.
@@ -37,7 +44,7 @@
       this.label = this.p.label;
       this.fwd = side === 0 ? 1 : -1;      // world x-direction the bot attacks
       this.rods = C.OWN[side];             // world rod index for each of [goalie, defense, midfield, attack]
-      this.mine = rods || [0, 1, 2, 3];
+      this.mine = (rods || [0, 1, 2, 3]).slice().sort((a, b) => a - b); // goalie-most first
       this.reset();
     }
 
@@ -48,6 +55,9 @@
       this.err = [0, 0, 0, 0];
       this.errT = 0;
       this.synced = false;
+      // The one rod it is holding. Starts where a player does: midfield (or a defender's front rod).
+      this.active = this.mine.includes(2) ? 2 : this.mine[this.mine.length - 1];
+      this.switchT = -1; // counts down to its next change of rod (< 0: staying put)
     }
 
     tick(g, dt) {
@@ -70,29 +80,91 @@
       }
 
       const playing = g.phase === 'play';
-      const maxStep = C.SLIDE_MAX * this.p.speed * dt;
       const speed = Math.hypot(seen.vx, seen.vy);
       const ownShot = playing && seen.vx * this.fwd > 350; // ball flying toward the opponent's goal
+      for (const st of this.state) st.cool -= dt;
 
-      for (const k of this.mine) {
-        const def = C.RODS[this.rods[k]];
-        const along = (seen.x - def.x) * this.fwd; // + means the ball is in front of this rod
+      this.changeRod(g, seen, playing, dt);
 
-        // Predict where the ball crosses this rod.
-        let ty = seen.y;
-        const dx = def.x - seen.x;
-        if (playing && Math.abs(seen.vx) > 60 && Math.sign(dx) === Math.sign(seen.vx)) {
-          ty = reflectY(seen.y + seen.vy * (dx / seen.vx));
-        }
-        ty += this.err[k];
-
+      // Everything below happens on the one rod it's holding.
+      const k = this.active;
+      const def = C.RODS[this.rods[k]];
+      const along = (seen.x - def.x) * this.fwd; // + means the ball is in front of this rod
+      let want = 0;                              // between points: straighten the rod up
+      if (g.phase !== 'goal') {
+        const ty = this.crossY(def, seen, playing) + this.err[k];
         const dodge = ownShot && along < -15 && def.n > 1;
-        const want = dodge ? this.gapFor(def, ty, this.off[k]) : this.manFor(def, ty, this.off[k]);
-        this.off[k] += clamp(want - this.off[k], -maxStep, maxStep);
-
-        this.shoot(g, k, def, seen, along, speed, playing, dt);
+        want = dodge ? this.gapFor(def, ty, this.off[k]) : this.manFor(def, ty, this.off[k]);
       }
-      g.setOffsets(this.side, this.off.slice(), this.mine);
+      const maxStep = this.slideSpeed() * dt;
+      this.off[k] += clamp(want - this.off[k], -maxStep, maxStep);
+      this.shoot(g, k, def, seen, along, speed, playing);
+      g.setOffsets(this.side, this.off.slice(), [k]);
+    }
+
+    slideSpeed() { return C.SLIDE_MAX * this.p.speed; }
+
+    // Where the ball will cross rod `def` (its current height if it isn't heading there).
+    crossY(def, seen, playing) {
+      const dx = def.x - seen.x;
+      if (playing && Math.abs(seen.vx) > 60 && Math.sign(dx) === Math.sign(seen.vx)) {
+        return reflectY(seen.y + seen.vy * (dx / seen.vx));
+      }
+      return seen.y;
+    }
+
+    // Move its hands to the rod it wants, after a beat.
+    changeRod(g, seen, playing, dt) {
+      const want = this.wantRod(g, seen, playing);
+      if (want === this.active) { this.switchT = -1; return; }
+      if (this.switchT < 0) this.switchT = this.p.switchDelay;
+      this.switchT -= dt;
+      if (this.switchT > 0) return;
+      this.active = want;
+      this.switchT = -1;
+    }
+
+    // The rod a player would grab right now.
+    wantRod(g, seen, playing) {
+      const mine = this.mine;
+      const xOf = (k) => C.RODS[this.rods[k]].x;
+
+      if (g.phase === 'goal') {
+        for (const k of mine) if (k < 2 && Math.abs(this.off[k]) > 8) return k;
+        return this.active;
+      }
+
+      const v = playing ? -seen.vx * this.fwd : 0; // ball speed toward its own goal
+      if (v > 150) {
+        // Incoming: the first rod the ball will reach that it can still get a man onto.
+        for (let i = mine.length - 1; i >= 0; i--) {
+          const k = mine[i];
+          const d = (seen.x - xOf(k)) * this.fwd;
+          if (d < 12) continue; // the ball is already past this rod
+          const def = C.RODS[this.rods[k]];
+          const slide = Math.abs(this.manFor(def, this.crossY(def, seen, playing), this.off[k]) - this.off[k]);
+          const need = (k === this.active ? 0 : this.p.switchDelay) + (0.6 * slide) / this.slideSpeed();
+          if (d / v > need) return k;
+        }
+        // Too quick for any of them: stay if this rod is still in the way, else fall back.
+        if ((seen.x - xOf(this.active)) * this.fwd >= 12) return this.active;
+        return (seen.x - xOf(mine[0])) * this.fwd > 0 ? mine[0] : this.active;
+      }
+
+      // Loose or outgoing ball: go by where it will be in a moment.
+      const px = clamp(seen.x + (playing ? seen.vx * 0.3 : 0), 0, W);
+      const holding = this.rods[this.active];
+      let near = 0, nd = Infinity;
+      for (let ri = 0; ri < 8; ri++) {
+        const d = Math.abs(C.RODS[ri].x - px) - (ri === holding ? 25 : 0); // a little stickiness
+        if (d < nd) { nd = d; near = ri; }
+      }
+      const k = this.rods.indexOf(near);
+      if (mine.includes(k)) return k; // it's coming to one of its own rods
+      // Someone else's rod has it: cover with its nearest rod between the ball and its own goal.
+      let pick = mine[0];
+      for (const m of mine) if ((px - xOf(m)) * this.fwd > 0) pick = m;
+      return pick;
     }
 
     // Offset that puts the cheapest-to-reach man on line y.
@@ -123,9 +195,8 @@
       return best ? best.want : cur;
     }
 
-    shoot(g, k, def, seen, along, speed, playing, dt) {
+    shoot(g, k, def, seen, along, speed, playing) {
       const st = this.state[k];
-      st.cool -= dt;
       if (!playing || st.cool > 0) return;
       const aligned = def.men.some((m) => Math.abs(seen.y - (H / 2 + m + this.off[k])) < C.MAN_HY + R);
       // Kick forward when the ball is in a man's reach (a kick also reaches a little behind

@@ -7,7 +7,9 @@ code (or invite link), and the other joins. No accounts needed.
 before creating a room or starting a computer game. Whoever creates the room sets it.
 
 You can also play the computer (Easy, Normal or Hard) from the menu. Bot matches run
-entirely in your browser, with no connection needed.
+entirely in your browser, with no connection needed. The computer plays by your rules: it
+holds one rod at a time, its other rods stay where it left them, and moving its hands to
+another rod takes it a moment (longer on Easy, shorter on Hard).
 
 **2v2:** create a 2v2 room and share the code. Up to 4 people join, and each clicks an open
 spot to pick a team (Blue/Red) and a role (Defense = goalie + defense rods, Offense =
@@ -16,8 +18,8 @@ are played by Normal bots. There's also a NEUTRAL spot that isn't on either team
 to free up your spot (handy when teammates want to swap roles and the other team is full).
 The match can't start while anyone is standing in the neutral spot.
 If someone drops out mid-game, a bot takes over their rods.
-In 2v2 everyone controls one rod at a time: Left/Right kick, Up/Down slide, A/D switch
-between your two rods.
+In 2v2 everyone controls one rod at a time: Left/Right kick, Up/Down slide, and A/D or the
+number keys switch between your two rods (1/2 for Defense, 3/4 for Offense).
 
 **Play it:** https://retro-foosball.vercel.app
 
@@ -28,10 +30,17 @@ One rod at a time (it starts on your midfield).
 | Action | Keys |
 |---|---|
 | Kick left / right | `←` / `→` |
+| 360 spin: a harder kick left / right | tap `←` / `→` twice quickly |
 | Slide rod up / down | `↑` / `↓` |
 | Move to the rod on your left / right | `A` / `D` |
+| Jump straight to a rod | `1` goalie, `2` defense, `3` midfield, `4` attack |
+| Pause / resume | `P` or `Esc`, or the PAUSE button in the top-right corner |
 
-In 2v2 the keys are the same, and `A` / `D` switch between your role's two rods.
+The number for each rod is shown on a key cap under it, and the rod you're holding is lit up.
+In 2v2 the keys are the same, limited to your role's two rods.
+
+**Pausing** freezes the match for everyone in it, and anyone in the match can resume it. The
+pause screen says who paused.
 
 `M` mutes the sound.
 
@@ -39,8 +48,16 @@ In 2v2 the keys are the same, and `A` / `D` switch between your role's two rods.
 upright (they never stay turned), and a ball within a man's reach is hit left or right.
 Right (`→`) shoots toward the other goal; left knocks the ball back toward your
 own end. Time it as the ball reaches your man. A kick also catches a ball that rolls in during
-the next tenth of a second. Each rod can kick again after 0.2 s. Your men are always upright, so
-they always block.
+the next tenth of a second. Each rod can kick again after 0.2 s. Outside of a spin your men are
+always upright, so they always block.
+
+**360 spin:** press the same kick key twice within about a quarter of a second. The first press
+kicks as usual; the second whips the rod all the way round that way and kicks about 30% harder
+than a normal kick (right twice = a power shot at their goal, left twice = a hard clearance
+back). If the first press already sent the ball on its way, the spin tops that shot up to spin
+power, as long as the ball hasn't touched anything yet. The price: the spin takes a quarter of
+a second, the men don't block while they're turned over, and that rod can't kick again until
+0.2 s after the spin ends.
 
 **Sliding** eases in: a quick tap nudges the rod, and holding the key speeds it up.
 
@@ -82,8 +99,8 @@ npx vercel@latest deploy --prod
 
 - `public/client.js`: canvas renderer (640×416 scaled up with nearest-neighbour), input, menus and sound.
 - `public/net.js`: peer-to-peer rooms (create/join, state streaming, rematch votes, disconnect detection).
-- `public/bot.js`: the computer opponent (reaction delay, aim error and shot choice per difficulty).
-- `public/game.js`: the match simulation: ball, rods, blocking, kicks, goals, serves, dead balls.
+- `public/bot.js`: the computer opponent (one rod at a time; reaction delay, rod-switch delay, aim error and shot choice per difficulty).
+- `public/game.js`: the match simulation: ball, rods, blocking, kicks, spins, goals, serves, dead balls.
 - `public/shared.js`: table geometry and tuning constants (kick power, slide speed, …).
 - `public/vendor/peerjs.min.js`: PeerJS 1.5.4 (MIT), bundled so the site doesn't depend on a CDN.
 - `server.js`: local dev server only.

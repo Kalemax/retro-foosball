@@ -47,9 +47,10 @@
           <div id="menuErr" class="err"></div>
         </div>
         <div class="howto">
-          <div><span class="tag">ONE ROD AT A TIME</span> - <b>A</b>/<b>D</b> MOVE TO THE ROD ON YOUR LEFT/RIGHT</div>
+          <div><span class="tag">ONE ROD AT A TIME</span> - PICK IT WITH <b>A</b>/<b>D</b> OR <b>1</b>-<b>4</b> (<b>1</b> GOALIE .. <b>4</b> ATTACK)</div>
           <div><b>LEFT</b>/<b>RIGHT</b> KICK THAT WAY &nbsp; <b>UP</b>/<b>DOWN</b> SLIDE</div>
-          <div><span class="tag">2V2</span> SAME KEYS - <b>A</b>/<b>D</b> SWITCH BETWEEN YOUR 2 RODS</div>
+          <div><span class="tag">360 SPIN</span> TAP <b>LEFT</b> OR <b>RIGHT</b> TWICE QUICKLY - A HARDER KICK THAT WAY</div>
+          <div><span class="tag">2V2</span> SAME KEYS FOR YOUR 2 RODS &nbsp; <span class="tag">PAUSE</span> <b>P</b> OR <b>ESC</b></div>
           <div class="tip">TO SHOOT: PRESS RIGHT AS THE BALL REACHES YOUR MAN</div>
         </div>
       </div>
@@ -113,6 +114,20 @@
         </div>
       </div>
 
+      <button id="btnPause" class="hud-pause hidden" title="Pause (P or Esc)"><span class="bars" aria-hidden="true"></span>PAUSE</button>
+
+      <div id="pause" class="screen hidden">
+        <div class="panel">
+          <div class="title">PAUSED</div>
+          <div id="pauseBy" class="status"></div>
+          <div class="label">PRESS <b>P</b> OR <b>ESC</b> TO RESUME</div>
+          <div class="row">
+            <button id="btnResume" class="btn">RESUME</button>
+            <button id="btnPauseMenu" class="btn ghost">MENU</button>
+          </div>
+        </div>
+      </div>
+
       <div id="notice" class="screen hidden">
         <div class="panel">
           <div id="noticeText" class="title small">OPPONENT LEFT</div>
@@ -125,8 +140,8 @@
   </div>
 
   <div id="footer">
-    <b>LEFT</b>/<b>RIGHT</b> KICK · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> SWITCH ROD
-    &nbsp;|&nbsp; <b>M</b> MUTE
+    <b>LEFT</b>/<b>RIGHT</b> KICK · TAP TWICE FOR A 360 SPIN (HARDER KICK) · <b>UP</b>/<b>DOWN</b> SLIDE
+    · <b>A</b>/<b>D</b> OR <b>1</b>-<b>4</b> PICK ROD &nbsp;|&nbsp; <b>P</b>/<b>ESC</b> PAUSE · <b>M</b> MUTE
   </div>
 
   <script src="vendor/peerjs.min.js"></script>

@@ -5,9 +5,10 @@
   // Controls for 1v1 and vs-computer matches:
   //   'hands'  - two rods at once: A/D kick, W/S slide, Q swap (left hand);
   //              J/L kick, I/K slide, O swap (right hand)
-  //   'single' - one rod at a time: Left/Right kick, Up/Down slide, A/D move the selection
+  //   'single' - one rod at a time: Left/Right kick, Up/Down slide, A/D or 1-4 pick the rod
+  // In both, pressing a kick key twice quickly is a 360 spin: a harder kick that way.
   // 2v2 always uses 'single', limited to your role's two rods.
-  const ONE_V_ONE_CONTROLS = 'single'; // A/D pick the rod, Left/Right kick, Up/Down slide
+  const ONE_V_ONE_CONTROLS = 'single'; // A/D or 1-4 pick the rod, Left/Right kick, Up/Down slide
 
   // ---- layout (internal pixel resolution, scaled up with nearest-neighbour) ----
   const CW = 640, CH = 416;
@@ -41,9 +42,15 @@
   const disp = { bx: F.W / 2, by: F.H / 2, off: new Array(8).fill(0), ang: new Array(8).fill(0) };
   // Your side's rods in [goalie, defense, midfield, attack] order. left/right are the two
   // held rods in the 'hands' scheme; active is the one rod in the 'single' scheme.
-  // flick/flickDir/kcool mirror the host's kick animation and cooldown for instant feedback.
-  const own = { off: [0, 0, 0, 0], ang: [0, 0, 0, 0], flick: [0, 0, 0, 0], flickDir: [0, 0, 0, 0], kcool: [0, 0, 0, 0], left: 1, right: 2, active: 2 };
+  // flick/flickDir/kcool mirror the host's kick animation and cooldown for instant feedback;
+  // spin (quarter turns still to go), spinDir and scool do the same for 360 spins.
+  const own = {
+    off: [0, 0, 0, 0], ang: [0, 0, 0, 0], flick: [0, 0, 0, 0], flickDir: [0, 0, 0, 0], kcool: [0, 0, 0, 0],
+    spin: [0, 0, 0, 0], spinDir: [0, 0, 0, 0], scool: [0, 0, 0, 0], left: 1, right: 2, active: 2,
+  };
   const held = new Set();
+  const tap = { code: '', k: -1, t: 0 }; // latest kick-key press, to spot a double-tap
+  let paused = false;                    // the match is frozen (anyone in it can pause and resume)
   const slideHeld = [0, 0]; // seconds each hand has been sliding (for ease-in)
   let mode = '1v1';           // '1v1' | '2v2' | 'bot'
   let myRods = [0, 1, 2, 3];  // rods you control (2v2: your role's two)
@@ -109,6 +116,8 @@
     block: () => tone(170, 0.06, 'triangle', 0.12, 110),
     tilt: () => noise(0.035, 0.02),
     swap: () => tone(660, 0.04, 'square', 0.03),
+    spin: () => { tone(260, 0.2, 'sawtooth', 0.035, 1100); noise(0.16, 0.03); },
+    power: () => { tone(330, 0.14, 'square', 0.12, 60); tone(990, 0.1, 'square', 0.04, 220); noise(0.09, 0.11); },
     beep: () => tone(520, 0.12, 'square', 0.05),
     go: () => tone(1040, 0.22, 'square', 0.05),
     goal: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.16, 'square', 0.06, null, i * 0.09)); noise(0.7, 0.05, 0.1); },
@@ -155,6 +164,9 @@
         snapTime = performance.now();
         if (m.ev && m.ev.length) handleEvents(m.ev);
         break;
+      case 'paused':
+        onPaused(m);
+        break;
       case 'over':
         overInfo = { w: m.w, sc: m.sc };
         if (m.w === mySide) SFX.win(); else SFX.lose();
@@ -169,7 +181,7 @@
         const who = m.host && mode !== '1v1' ? 'THE HOST' : 'YOUR OPPONENT';
         if (m.host && screen === 'lobby2') showNotice('THE HOST<br>CLOSED THE ROOM');
         else if (overInfo) { oppGone = `${who} LEFT THE ROOM`; updateOverStatus(); }
-        else if (screen === 'game' || screen === 'lobby') showNotice(`${who}<br>LEFT THE GAME`);
+        else if (screen === 'game' || screen === 'pause' || screen === 'lobby') { paused = false; showNotice(`${who}<br>LEFT THE GAME`); }
         break;
       }
       case 'error':
@@ -199,6 +211,10 @@
     own.off = [0, 0, 0, 0];
     own.flick = [0, 0, 0, 0];
     own.kcool = [0, 0, 0, 0];
+    own.spin = [0, 0, 0, 0];
+    own.scool = [0, 0, 0, 0];
+    tap.code = '';
+    paused = false;
     own.ang = [0, 0, 0, 0];
     own.left = 1;
     own.right = 2;
@@ -216,7 +232,16 @@
   function handleEvents(evs) {
     for (const e of evs) {
       switch (e.k) {
-        case 'kick': SFX.kick(); burst(sx(e.x), sy(e.y), ['#ffffff', '#ffe14d', '#fff6b0'], 12, 90); break;
+        case 'kick':
+          if (e.s) { // a 360 spin connected: louder, bigger, and a little jolt
+            SFX.power();
+            burst(sx(e.x), sy(e.y), ['#ffffff', '#ffe14d', '#ff9a3c', '#fff6b0'], 26, 170);
+            shake = Math.max(shake, 0.45);
+          } else {
+            SFX.kick();
+            burst(sx(e.x), sy(e.y), ['#ffffff', '#ffe14d', '#fff6b0'], 12, 90);
+          }
+          break;
         case 'wall': SFX.wall(); break;
         case 'block': SFX.block(); break;
         case 'goal': {
@@ -239,7 +264,8 @@
   // =====================================================================
   function show(name) {
     screen = name;
-    for (const id of ['menu', 'lobby', 'lobby2', 'over', 'notice']) $(id).classList.toggle('hidden', id !== name);
+    for (const id of ['menu', 'lobby', 'lobby2', 'over', 'notice', 'pause']) $(id).classList.toggle('hidden', id !== name);
+    $('btnPause').classList.toggle('hidden', name !== 'game');
     $('banner').classList.toggle('hidden', !(name === 'menu' || name === 'lobby' || name === 'lobby2' || name === 'notice'));
     if (name === 'menu') { mySide = 0; snap = null; lobbyMsg = null; setFooter(ONE_V_ONE_CONTROLS); buildBg(); }
   }
@@ -310,8 +336,8 @@
   }
 
   const FOOTERS = {
-    hands: 'LEFT: <b>A</b>/<b>D</b> KICK · <b>W</b>/<b>S</b> SLIDE · <b>Q</b> SWAP &nbsp;|&nbsp; RIGHT: <b>J</b>/<b>L</b> KICK · <b>I</b>/<b>K</b> SLIDE · <b>O</b> SWAP &nbsp;|&nbsp; <b>M</b> MUTE',
-    single: '<b>LEFT</b>/<b>RIGHT</b> KICK · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> SWITCH ROD &nbsp;|&nbsp; <b>M</b> MUTE',
+    hands: 'LEFT: <b>A</b>/<b>D</b> KICK · <b>W</b>/<b>S</b> SLIDE · <b>Q</b> SWAP &nbsp;|&nbsp; RIGHT: <b>J</b>/<b>L</b> KICK · <b>I</b>/<b>K</b> SLIDE · <b>O</b> SWAP &nbsp;|&nbsp; TAP A KICK KEY TWICE: 360 SPIN &nbsp;|&nbsp; <b>P</b>/<b>ESC</b> PAUSE · <b>M</b> MUTE',
+    single: '<b>LEFT</b>/<b>RIGHT</b> KICK · TAP TWICE FOR A 360 SPIN (HARDER KICK) · <b>UP</b>/<b>DOWN</b> SLIDE · <b>A</b>/<b>D</b> OR <b>1</b>-<b>4</b> PICK ROD &nbsp;|&nbsp; <b>P</b>/<b>ESC</b> PAUSE · <b>M</b> MUTE',
   };
   function setFooter(s) {
     const el = $('footer');
@@ -368,6 +394,24 @@
   $('ptsDown').onclick = () => { setPickPts(pickPts - 1); SFX.swap(); };
   $('ptsUp').onclick = () => { setPickPts(pickPts + 1); SFX.swap(); };
   setPickPts(pickPts);
+
+  // Pausing freezes the match for everyone in it; whoever is in the match can resume.
+  // The host does the freezing and answers with 'paused', which is what flips the screen.
+  function canPause() { return !!snap && snap.ph !== 'over' && !overInfo && (screen === 'game' || screen === 'pause'); }
+  function setPaused(on) { if (canPause()) send({ t: 'pause', on }); }
+  function onPaused(m) {
+    if (screen !== 'game' && screen !== 'pause') return;
+    paused = !!m.on;
+    held.clear();
+    tap.code = '';
+    if (!paused) { show('game'); return; }
+    $('pauseBy').textContent = m.mine ? 'YOU PAUSED THE MATCH'
+      : mode === '2v2' ? `P${m.by + 1} PAUSED THE MATCH` : 'YOUR OPPONENT PAUSED THE MATCH';
+    show('pause');
+  }
+  $('btnPause').onclick = (e) => { e.currentTarget.blur(); audio(); setPaused(true); };
+  $('btnResume').onclick = () => setPaused(false);
+  $('btnPauseMenu').onclick = () => { paused = false; goMenu(); };
   document.querySelectorAll('#lobby2 .slot').forEach((btn) => {
     btn.onclick = () => { if (btn.classList.contains('open')) { send({ t: 'slot', i: Number(btn.dataset.i) }); SFX.swap(); } };
   });
@@ -404,44 +448,59 @@
   // =====================================================================
   const GAME_KEYS = {
     hands: new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyO']),
-    single: new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD']),
+    single: new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyA', 'KeyD',
+      'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Numpad1', 'Numpad2', 'Numpad3', 'Numpad4']),
   };
+  // 1-4 jump straight to a rod, counting out from your goal: goalie, defense, midfield, attack.
+  const ROD_KEYS = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3 };
+  const ROD_NAMES = ['GOALIE', 'DEFENSE', 'MIDFIELD', 'ATTACK'];
 
   addEventListener('keydown', (e) => {
     if (e.target && e.target.tagName === 'INPUT') return;
     audio();
     if (e.code === 'KeyM' && !e.repeat) { muted = !muted; toast(muted ? 'SOUND OFF' : 'SOUND ON'); return; }
+    if ((e.code === 'Escape' || e.code === 'KeyP') && (screen === 'game' || screen === 'pause')) {
+      if (!e.repeat) setPaused(screen === 'game');
+      e.preventDefault();
+      return;
+    }
     if (screen !== 'game' || !GAME_KEYS[scheme].has(e.code)) return;
     e.preventDefault();
     held.add(e.code);
     if (e.repeat || !snap || snap.ph === 'over') return;
     if (scheme === 'single') {
       switch (e.code) {
-        case 'ArrowLeft': kick(own.active, -1); break;
-        case 'ArrowRight': kick(own.active, 1); break;
+        case 'ArrowLeft': tapKick(e.code, own.active, -1); break;
+        case 'ArrowRight': tapKick(e.code, own.active, 1); break;
         case 'KeyA': moveSelection(-1); break;
         case 'KeyD': moveSelection(1); break;
+        default: if (e.code in ROD_KEYS) selectRod(ROD_KEYS[e.code]);
       }
       return;
     }
     switch (e.code) {
-      case 'KeyA': kick(own.left, -1); break;
-      case 'KeyD': kick(own.left, 1); break;
+      case 'KeyA': tapKick(e.code, own.left, -1); break;
+      case 'KeyD': tapKick(e.code, own.left, 1); break;
       case 'KeyQ': own.left = own.left === 0 ? 1 : 0; SFX.swap(); break;
-      case 'KeyJ': kick(own.right, -1); break;
-      case 'KeyL': kick(own.right, 1); break;
+      case 'KeyJ': tapKick(e.code, own.right, -1); break;
+      case 'KeyL': tapKick(e.code, own.right, 1); break;
       case 'KeyO': own.right = own.right === 2 ? 3 : 2; SFX.swap(); break;
     }
   });
   addEventListener('keyup', (e) => held.delete(e.code));
   addEventListener('blur', () => held.clear());
 
-  // 'single' scheme: A/D step the selected rod left/right among the rods you control.
+  // 'single' scheme: A/D step the selected rod left/right among the rods you control,
+  // and 1-4 pick one directly.
   function moveSelection(d) {
     const i = myRods.indexOf(own.active);
-    const next = myRods[clamp(i + d, 0, myRods.length - 1)];
-    if (next === own.active) return;
-    own.active = next;
+    selectRod(myRods[clamp(i + d, 0, myRods.length - 1)]);
+  }
+
+  function selectRod(k) {
+    if (k === own.active) return;
+    if (!myRods.includes(k)) { toast(`YOUR TEAMMATE HAS THE ${ROD_NAMES[k]}`); return; }
+    own.active = k;
     slideHeld[0] = 0;
     SFX.swap();
   }
@@ -458,10 +517,34 @@
     SFX.tilt();
   }
 
+  // Pressing the same kick key twice within DOUBLE_TAP_MS is a 360 spin that way: the first
+  // press kicks as usual, the second whips the rod all the way round for a harder kick.
+  function tapKick(code, k, d) {
+    const now = performance.now();
+    const twice = tap.code === code && tap.k === k && now - tap.t <= F.DOUBLE_TAP_MS;
+    if (twice && spin(k, d)) { tap.code = ''; return; }
+    kick(k, d);
+    Object.assign(tap, { code, k, t: now });
+  }
+
+  // Mirrors Game.spin so your own rod turns the moment you press; the host's copy is the
+  // one that hits the ball. Returns false if the rod is still busy with its last spin.
+  function spin(k, d) {
+    if (own.spin[k] > 0 || own.scool[k] > 0) return false;
+    const turn = 4 - own.ang[k] * d; // carry on from wherever the first press's flick is
+    own.spin[k] = turn;
+    own.spinDir[k] = d;
+    own.flick[k] = 0;
+    own.kcool[k] = own.scool[k] = turn / F.SPIN_SPEED + F.SPIN_COOLDOWN;
+    send({ t: 'spin', i: k, d });
+    SFX.spin();
+    return true;
+  }
+
   // =====================================================================
   // Update
   // =====================================================================
-  function isLive() { return !!snap && (screen === 'game' || screen === 'over'); }
+  function isLive() { return !!snap && (screen === 'game' || screen === 'over' || screen === 'pause'); }
 
   function update(dt, now) {
     if (isLive()) {
@@ -487,9 +570,15 @@
           send({ t: 'off', v: own.off.map((v) => Math.round(v * 10) / 10) });
         }
       }
-      for (let k = 0; k < 4; k++) { // kick flick: feet out and straight back
+      for (let k = 0; k < 4 && !paused; k++) { // your own rods' kick flicks and spins
         if (own.kcool[k] > 0) own.kcool[k] -= dt;
-        if (own.flick[k] > 0) {
+        if (own.scool[k] > 0) own.scool[k] -= dt;
+        if (own.spin[k] > 0) { // one full turn, ending upright
+          const st = Math.min(own.spin[k], F.SPIN_SPEED * dt);
+          own.spin[k] -= st;
+          if (own.spin[k] > 1e-6) own.ang[k] += own.spinDir[k] * st;
+          else { own.spin[k] = 0; own.ang[k] = 0; }
+        } else if (own.flick[k] > 0) { // feet out and straight back
           own.flick[k] = Math.max(0, own.flick[k] - dt);
           own.ang[k] = own.flickDir[k] * F.FLICK_ANGLE * Math.sin(Math.PI * (1 - own.flick[k] / F.FLICK_TIME));
         } else own.ang[k] = 0;
@@ -497,10 +586,13 @@
       const a = Math.min(1, dt * 25);
       for (let ri = 0; ri < 8; ri++) {
         disp.off[ri] += (snap.o[ri] - disp.off[ri]) * a;
-        disp.ang[ri] += (snap.a[ri] - disp.ang[ri]) * Math.min(1, dt * 40);
+        // a spin ends on upright a full turn round from where it began: ease the short way
+        let da = snap.a[ri] - disp.ang[ri];
+        da -= 4 * Math.round(da / 4);
+        disp.ang[ri] = snap.a[ri] - da * (1 - Math.min(1, dt * 40));
       }
       // ball: extrapolate a hair past the last snapshot, then smooth
-      const age = Math.min(0.05, (now - snapTime) / 1000);
+      const age = paused ? 0 : Math.min(0.05, (now - snapTime) / 1000);
       let tx = snap.b[0], ty = snap.b[1];
       if (snap.ph === 'play') { tx += snap.b[2] * age; ty += snap.b[3] * age; }
       if (Math.hypot(tx - disp.bx, ty - disp.by) > 120) { disp.bx = tx; disp.by = ty; }
@@ -722,10 +814,13 @@
     ctx.drawImage(ballSprite, x, y);
   }
 
-  // a: tilt in screen space (-1 feet left .. +1 feet right), face: +1 looks right
+  // a: the rod's turn in screen space, in quarter turns (-1 feet left .. +1 feet right; past
+  // that the man is upside down, mid-spin, with his feet up above the rod). face: +1 looks right
   function drawMan(cx, cy, T, a, face, seed) {
     cx = Math.round(cx); cy = Math.round(cy);
-    const ext = Math.round(Math.sin(Math.min(1, Math.abs(a)) * Math.PI / 2) * 14) * Math.sign(a);
+    const rad = (a * Math.PI) / 2;
+    const ext = Math.round(Math.sin(rad) * 14);
+    const over = Math.cos(rad) < -0.02;
     const skin = SKIN[seed % SKIN.length];
     const hair = HAIR[(seed * 7 + 3) % HAIR.length];
 
@@ -734,10 +829,9 @@
     ctx.fillRect(cx - 2, cy - 5, 8, 16);
     if (ext) ctx.fillRect(ext > 0 ? cx + 6 : cx + ext - 2, cy - 1, Math.abs(ext), 8);
 
-    // legs, swung out sideways when tilted
-    if (ext) {
-      const dir = Math.sign(ext), len = Math.abs(ext);
-      const x0 = dir > 0 ? cx + 4 : cx - 4 - len;
+    // legs: `len` pixels from x = from toward dir, shorts at the hip and boots at the toe
+    const legs = (from, len, dir) => {
+      const x0 = dir > 0 ? from : from - len;
       rect(ctx, x0 - 1, cy - 5, len + 2, 10, INK);
       for (const ly of [cy - 4, cy + 1]) {
         for (let i = 0; i < len; i++) {
@@ -746,7 +840,9 @@
           rect(ctx, dir > 0 ? x0 + i : x0 + len - 1 - i, ly, 1, 3, col);
         }
       }
-    }
+    };
+    // swung out sideways from under the body when tilted
+    if (ext && !over) legs(cx + 4 * Math.sign(ext), Math.abs(ext), Math.sign(ext));
 
     // shoulders / jersey (the rod runs through them)
     rect(ctx, cx - 4, cy - 8, 8, 16, INK);
@@ -766,6 +862,9 @@
     rect(ctx, face > 0 ? cx + 1 : cx - 2, cy - 2, 1, 4, skin);
     rect(ctx, face > 0 ? cx : cx - 1, cy - 1, 1, 2, skin);
     rect(ctx, cx - 1, cy - 2, 1, 1, 'rgba(255,255,255,0.35)');
+
+    // upside down: the legs come up over the rod, on top of everything
+    if (over) { const dir = Math.sign(ext) || 1; legs(cx - 2 * dir, Math.abs(ext) + 5, dir); }
   }
 
   function rodState(ri) {
@@ -818,6 +917,20 @@
     const face = def.owner === mySide ? 1 : -1;
     const T = TEAMS[def.owner];
     def.men.forEach((m, j) => drawMan(sx(def.x), sy(F.H / 2 + m + st.off), T, st.ang * face, face, ri * 5 + j));
+  }
+
+  // Key caps along the bottom, one under each rod you can pick: the number key that jumps to it.
+  function drawRodKeys() {
+    if (scheme !== 'single') return;
+    const y = CH - 13;
+    for (const k of myRods) {
+      const x = Math.round(sx(F.RODS[F.OWN[mySide][k]].x));
+      const on = k === own.active;
+      rect(ctx, x - 6, y, 13, 12, INK);
+      rect(ctx, x - 5, y + 1, 11, 10, on ? '#ffe14d' : '#2a3150');
+      rect(ctx, x - 5, y + 9, 11, 2, on ? '#b8901a' : '#171b2b');
+      text(String(k + 1), x + 1, y + 2, 8, on ? INK : '#c9cfe0', 'center', null);
+    }
   }
 
   // =====================================================================
@@ -953,6 +1066,7 @@
     drawBall(sx(disp.bx), sy(disp.by));
     for (let ri = 0; ri < 8; ri++) drawRod(ri);
     for (let ri = 0; ri < 8; ri++) drawMen(ri);
+    if (live && screen === 'game') drawRodKeys();
 
     for (const p of particles) rect(ctx, Math.round(p.x), Math.round(p.y), 2, 2, p.c);
 
